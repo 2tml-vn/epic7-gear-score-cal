@@ -567,14 +567,14 @@ html[data-theme="light"] .icon-sun {
 
 .stat-grid {
   width: 100%;
-  min-width: 460px;
+  min-width: 640px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
 }
 
-.stat-grid col.col-slot { width: 8%; }
-.stat-grid col.col-stat { width: 42%; }
+.stat-grid col.col-slot { width: 6%; }
+.stat-grid col.col-stat { width: 44%; }
 .stat-grid col.col-value { width: 32%; }
 .stat-grid col.col-points { width: 18%; }
 
@@ -633,8 +633,8 @@ html[data-theme="light"] .icon-sun {
 }
 
 .stat-picker {
-  flex: 0 1 96px;
-  min-width: 0;
+  flex: 0 0 96px;
+  min-width: 96px;
   height: 26px;
   padding: 0 4px;
   border: 1px solid var(--line);
@@ -723,14 +723,15 @@ html[data-theme="light"] .icon-sun {
 .stat-dot.cd { background: var(--accent); }
 
 .stat-name {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.base-tag[hidden] {
+  display: none;
 }
 
 .stat-suffix {
@@ -827,7 +828,7 @@ html[data-theme="light"] .icon-sun {
 }
 
 .stat-cell .roll-select {
-  flex: 0 0 76px;
+  flex: 0 0 68px;
 }
 
 .roll-select:focus {

@@ -144,16 +144,20 @@
       const tr = document.createElement("tr");
       tr.dataset.slot = String(i);
       tr.innerHTML =
-        '<td class="slot-cell">' +
+        '<td class="slot-col"><div class="slot-cell">' +
         '<span class="slot-num">' + (i + 1) + "</span>" +
-        '<select class="stat-picker" data-role="stat-picker" data-slot="' + i +
-        '" aria-label="Substat for slot ' + (i + 1) + '">' + options + "</select>" +
         '<button class="slot-clear" type="button" data-role="slot-clear" data-slot="' + i +
         '" aria-label="Clear slot ' + (i + 1) + '" title="Clear this slot">×</button>' +
-        "</td>" +
-        '<td class="value-cell"><div class="value-wrap">' +
+        "</div></td>" +
+        '<td class="stat-col"><div class="stat-cell">' +
+        '<select class="stat-picker" data-role="stat-picker" data-slot="' + i +
+        '" aria-label="Substat for slot ' + (i + 1) + '">' + options + "</select>" +
+        '<span class="stat-name"></span>' +
+        '<span class="stat-suffix"></span>' +
         '<select class="roll-select base-roll" data-role="base-roll" data-slot="' + i +
         '" aria-label="Base value for slot ' + (i + 1) + '"></select>' +
+        "</div></td>" +
+        '<td class="value-cell"><div class="value-wrap">' +
         '<input type="number" min="0" step="0.1" inputmode="decimal" placeholder="custom" ' +
         'data-role="slot-value" data-slot="' + i + '" aria-label="Custom base value for slot ' + (i + 1) + '">' +
         '<span class="flat-tag-marker" hidden>base roll</span>' +
@@ -234,6 +238,13 @@
       const isFlat = slot.kind === "flat";
       const base = tr.querySelector('[data-role="base-roll"]');
       const input = tr.querySelector('[data-role="slot-value"]');
+      const stat = isPct ? STATS.find(function (s) { return s.key === slot.key; }) : null;
+      const nameEl = tr.querySelector(".stat-name");
+      const suffixEl = tr.querySelector(".stat-suffix");
+      nameEl.textContent = isFlat
+        ? FLAT_LABELS[slot.key]
+        : stat ? stat.label : "";
+      suffixEl.textContent = stat ? stat.suffix : "";
       const marker = tr.querySelector(".flat-tag-marker");
       const good = tr.querySelector('[data-role="slot-good"]');
       const projection = tr.querySelector(".value-projection");
