@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const calc = require("../web/calc.js");
 
-const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, normalizeFlatCount, normalizeFlats, normalizeFlatRolls, countFlatRolls, countPresentFlats, countGoodFlats, countBadFlats, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, FLAT_STAT_KEYS, round2 } = calc;
+const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, deriveFromSlots, normalizeFlatCount, normalizeFlats, normalizeFlatRolls, countFlatRolls, countPresentFlats, countGoodFlats, countBadFlats, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, FLAT_STAT_KEYS, round2 } = calc;
 
 function benchmarks(profile, perRoll) {
   return buildBenchmarkTable(profile, perRoll).map((row) => round2(row.benchmark));
@@ -534,6 +534,35 @@ test("one flat lowers every Bench row by one target per roll on it", () => {
   const rows = buildReachability(p, 0, 14, true, undefined, 1, blankFlatRolls());
   assert.equal(rows[5].bestCase, 54); // 14 + 5*8
   assert.ok(rows.every((row) => row.gemPoints === undefined));
+});
+
+test("deriveFromSlots maps four ordered slots to calculation inputs", () => {
+  const d = deriveFromSlots([
+    { kind: "pct", key: "atk", value: "6", rolls: ["4", "5"], good: false },
+    { kind: "flat", key: "hp", value: "", rolls: ["flat"], good: true },
+    { kind: "", key: "", value: "", rolls: [], good: false },
+    { kind: "pct", key: "spd", value: "3", rolls: [], good: false },
+  ]);
+  assert.equal(d.stats.atk, "6");
+  assert.deepEqual(d.plusThree.atk, ["4", "5"]);
+  assert.deepEqual(d.flats.hp, { present: true, good: true });
+  assert.equal(d.flatRolls.hp, 1);
+  assert.equal(d.stats.spd, "3");
+  assert.equal(d.slots.length, 4);
+  assert.equal(calc.deriveFromSlots().slots.length, 4);
+});
+
+test("deriveFromSlots rejects duplicates and invalid picks", () => {
+  const d = deriveFromSlots([
+    { kind: "pct", key: "atk", value: "4", rolls: [], good: false },
+    { kind: "pct", key: "atk", value: "9", rolls: [], good: false },
+    { kind: "flat", key: "nope", value: "", rolls: [], good: false },
+    { kind: "", key: "", value: "", rolls: [], good: false },
+  ]);
+  assert.equal(d.stats.atk, "4");
+  assert.equal(d.slots[1].kind, "");
+  assert.equal(d.slots[2].kind, "");
+  assert.equal(countPresentFlats(d.flats), 0);
 });
 
 test("substat slot overflow is reported but does not block scoring", () => {

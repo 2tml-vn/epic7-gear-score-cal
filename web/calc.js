@@ -273,6 +273,62 @@
     }, 0);
   }
 
+  // Four ordered slots are the single source of truth for the gear. Derive the
+  // legacy shapes used by the scoring / benchmark / mod-gem math from them.
+  // A stat may occupy only one slot; invalid or duplicate picks become empty.
+  function deriveFromSlots(slots) {
+    const stats = {};
+    const plusThree = {};
+    const flats = {};
+    const flatRolls = {};
+    STATS.forEach(function (stat) {
+      stats[stat.key] = "";
+      plusThree[stat.key] = [];
+    });
+    FLAT_STAT_KEYS.forEach(function (key) {
+      flats[key] = { present: false, good: false };
+      flatRolls[key] = 0;
+    });
+
+    const normalized = [];
+    const used = Object.create(null);
+    for (let i = 0; i < MAX_BASE_SUBSTATS; i += 1) {
+      const raw = (Array.isArray(slots) && slots[i]) || {};
+      const kind = raw.kind === "pct" || raw.kind === "flat" ? raw.kind : "";
+      const key = typeof raw.key === "string" ? raw.key : "";
+      const valid = kind === "pct"
+        ? STATS.some(function (stat) { return stat.key === key; })
+        : kind === "flat"
+        ? FLAT_STAT_KEYS.indexOf(key) !== -1
+        : false;
+      const id = kind + ":" + key;
+      if (!valid || used[id]) {
+        normalized.push({ kind: "", key: "", value: "", rolls: [], good: false });
+        continue;
+      }
+      used[id] = true;
+      const rolls = Array.isArray(raw.rolls)
+        ? raw.rolls.map(function (value) { return value == null ? "" : String(value); })
+        : [];
+      const flat = kind === "flat";
+      normalized.push({
+        kind: kind,
+        key: key,
+        value: flat ? "" : (raw.value == null ? "" : String(raw.value)),
+        rolls: rolls,
+        good: flat && Boolean(raw.good),
+      });
+      if (flat) {
+        flats[key] = { present: true, good: Boolean(raw.good) };
+        flatRolls[key] = rolls.length;
+      } else {
+        stats[key] = normalized[i].value;
+        plusThree[key] = rolls;
+      }
+    }
+    return { stats: stats, plusThree: plusThree, flats: flats, flatRolls: flatRolls, slots: normalized };
+  }
+
   // Flat ATK / HP / DEF only exist on Lv 85 Epic in this app. Their numeric
   // value is irrelevant; what matters is how many are on the gear. Flat stats
   // never change the gear score — they only lower the Bench values, because
@@ -558,6 +614,7 @@
     normalizeFlats: normalizeFlats,
     normalizeFlatRolls: normalizeFlatRolls,
     countFlatRolls: countFlatRolls,
+    deriveFromSlots: deriveFromSlots,
     resolveFlatAdjustment: resolveFlatAdjustment,
     flatAdjustmentParts: flatAdjustmentParts,
     substatOverflow: substatOverflow,

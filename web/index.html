@@ -55,12 +55,6 @@
               <label class="setup-label" for="target-per-roll">Target / roll</label>
               <input id="target-per-roll" class="target-input" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Benchmark target per roll for this gear profile" />
             </div>
-            <div class="setup-group flat-group">
-              <span class="setup-label" id="flat-label">Flat stats <span class="muted">· Lv 85</span></span>
-              <div class="flat-control" id="flat-control" role="group" aria-labelledby="flat-label"></div>
-              <span id="flat-summary" class="flat-summary" aria-live="polite"></span>
-              <p id="flat-error" class="flat-error" hidden></p>
-            </div>
             <div class="setup-group">
               <span class="setup-label">Enhance</span>
               <div class="segmented" id="enhance-control" role="group" aria-label="Enhancement level">
@@ -111,12 +105,14 @@
               <div class="sheet-frame">
                 <table class="stat-grid" id="stat-grid">
                   <colgroup>
+                    <col class="col-slot" />
                     <col class="col-stat" />
                     <col class="col-value" />
                     <col class="col-points" />
                   </colgroup>
                   <thead>
                     <tr class="field-row">
+                      <th scope="col">Slot</th>
                       <th scope="col">Substat</th>
                       <th scope="col">Value + Rolls</th>
                       <th scope="col">Points</th>
@@ -125,14 +121,14 @@
                   <tbody id="stat-rows"></tbody>
                   <tfoot>
                     <tr>
-                      <td colspan="2" class="total-label">TOTAL GEAR SCORE</td>
+                      <td colspan="3" class="total-label">TOTAL GEAR SCORE</td>
                       <td class="total-value"><span id="total-score">0.00</span></td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
               <p id="flat-note" class="flat-note" hidden></p>
-              <p class="hint">Pick a valid single roll from <strong>BASE</strong>, or type any value. Add <code>+3</code> rolls with the box above; they land on substats with a base value or on a flat stat marked present. The row shows <code>base → total</code>. On Lv 85, flats lower the Bench values in reachability, not this score: every roll on a flat, base roll included, costs one Target / roll. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
+              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, flats lower the Bench values in reachability, not this score: every roll on a flat, base roll included, costs one Target / roll. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
             </div>
 
             <div class="side-column">
@@ -165,18 +161,34 @@
             <h2>Substat modification gem</h2>
             <p>One Greater gem conversion, projected live at the gear's current enhancement stage.</p>
           </div>
-          <div class="sheet-panel modgem-panel">
-            <div class="mod-gem-bar">
-              <span class="setup-label">Mod gem</span>
-              <div class="segmented mod-gem-control" id="mod-gem-control" role="group" aria-label="Substat mod gem mode">
-                <button type="button" data-mod-gem="off" aria-pressed="false">Off</button>
-                <button type="button" data-mod-gem="same" aria-pressed="false">Same stat</button>
-                <button type="button" data-mod-gem="any" class="is-active" aria-pressed="true">Any stat</button>
+          <div class="modgem-layout">
+            <div class="sheet-panel modgem-panel">
+              <div class="mod-gem-bar">
+                <span class="setup-label">Mod gem</span>
+                <div class="segmented mod-gem-control" id="mod-gem-control" role="group" aria-label="Substat mod gem mode">
+                  <button type="button" data-mod-gem="off" aria-pressed="false">Off</button>
+                  <button type="button" data-mod-gem="same" aria-pressed="false">Same stat</button>
+                  <button type="button" data-mod-gem="any" class="is-active" aria-pressed="true">Any stat</button>
+                </div>
               </div>
+              <div id="mod-gem-live" class="modgem-live"></div>
+              <div id="mod-plan" class="mod-plan"></div>
+              <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a flat target scores zero points but lowers the Bench by one Target / roll. One gem per gear. Reachability on the Calculator tab is raw.</p>
             </div>
-            <div id="mod-gem-live" class="modgem-live"></div>
-            <div id="mod-plan" class="mod-plan"></div>
-            <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a flat target scores zero points but lowers the Bench by one Target / roll. One gem per gear. Reachability on the Calculator tab is raw.</p>
+            <div class="sheet-panel modgem-bench-panel">
+              <div class="panel-heading compact">
+                <h2>Benchmark</h2>
+              </div>
+              <div class="table-wrap">
+                <table class="bench-table" id="modgem-bench">
+                  <thead>
+                    <tr><th scope="col">Stage</th><th scope="col">Rolls</th><th scope="col">Calculation</th><th scope="col">Benchmark</th></tr>
+                  </thead>
+                  <tbody id="modgem-bench-rows"></tbody>
+                </table>
+              </div>
+              <p class="hint">Cumulative targets: rolls × Target / roll. Current stage highlighted.</p>
+            </div>
           </div>
         </section>
 
