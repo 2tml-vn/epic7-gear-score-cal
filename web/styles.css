@@ -1655,6 +1655,11 @@ html[data-theme="light"] .icon-sun {
   padding: 12px 14px;
 }
 
+.modgem-reach-panel {
+  margin-top: 14px;
+  padding: 12px 14px;
+}
+
 .modgem-panel {
   max-width: 880px;
   padding: 12px 14px;

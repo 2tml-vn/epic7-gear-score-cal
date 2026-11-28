@@ -190,6 +190,26 @@
               <p class="hint">Cumulative targets: rolls × Target / roll. Current stage highlighted.</p>
             </div>
           </div>
+          <section class="sheet-panel modgem-reach-panel">
+            <div class="panel-heading compact">
+              <h2>Benchmark reachability</h2>
+            </div>
+            <div class="table-wrap">
+              <table class="reach-table" id="modgem-reach-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Stage</th>
+                    <th scope="col">Rolls</th>
+                    <th scope="col">Bench</th>
+                    <th scope="col">Best case</th>
+                    <th scope="col">Result</th>
+                  </tr>
+                </thead>
+                <tbody id="modgem-reach-rows"></tbody>
+              </table>
+            </div>
+            <p class="hint" id="modgem-reach-note">Best-case = current score + max points for each remaining roll.</p>
+          </section>
         </section>
 
         <section id="view-benchmarks" class="sheet-view" aria-label="Benchmarks" hidden>

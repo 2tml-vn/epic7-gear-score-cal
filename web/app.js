@@ -61,6 +61,8 @@
     totalScore: document.getElementById("total-score"),
     reachRows: document.getElementById("reach-rows"),
     reachNote: document.getElementById("reach-note"),
+    modgemReachRows: document.getElementById("modgem-reach-rows"),
+    modgemReachNote: document.getElementById("modgem-reach-note"),
     modGemControl: document.getElementById("mod-gem-control"),
     modGemLive: document.getElementById("mod-gem-live"),
     modPlan: document.getElementById("mod-plan"),
@@ -507,7 +509,9 @@
     }
   }
 
-  function renderReach(rows, profile, stage, detail) {
+  function renderReach(rows, profile, stage, detail, rowsEl, noteEl) {
+    rowsEl = rowsEl || els.reachRows;
+    noteEl = noteEl || els.reachNote;
     function benchTitle(row) {
       const base = row.rolls + " rolls × " + fmt(detail.target);
       if (!detail.parts.length) return base + " = " + fmt(row.benchmark) + " Bench";
@@ -518,7 +522,7 @@
       return text + "\n= " + fmt(row.benchmark) + " Bench";
     }
 
-    els.reachRows.innerHTML = rows
+    rowsEl.innerHTML = rows
       .map(function (row) {
         const isCurrent = row.stage === stage;
         const best = row.bestCase == null ? "—" : fmt(row.bestCase);
@@ -551,7 +555,7 @@
       note += " The flat stat adjustment of " + fmt(detail.adjustment) +
         " pts lowers every Bench value; the gear score is unchanged.";
     }
-    els.reachNote.textContent = note;
+    noteEl.textContent = note;
   }
 
   function renderModGemTab(profile, score, hasStats, stage, target, flatAdjustment, data) {
@@ -716,11 +720,13 @@
       flatCount,
       data.flatRolls
     );
-    renderReach(reachRows, profile, displayStage, {
+    const reachDetail = {
       target: target,
       parts: flatParts,
       adjustment: flatAdjustment,
-    });
+    };
+    renderReach(reachRows, profile, displayStage, reachDetail);
+    renderReach(reachRows, profile, displayStage, reachDetail, els.modgemReachRows, els.modgemReachNote);
     renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data);
     renderModgemBenchmark(profile, target, displayStage);
     buildBenchmarkCards();
