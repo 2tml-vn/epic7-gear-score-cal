@@ -28,9 +28,18 @@
 
       <div class="formula-bar">
         <span class="fx">fx</span>
-        <code id="formula-text">= ATK% + HP% + DEF% + EFF% + ER% + SPD × 2 + CC% × 1.6 + CD% × 8/7</code>
+        <code id="formula-text">= ATK% + HP% + DEF% + EFF% + ER% + SPD × 2 + CC% × 8/5 + CD% × 8/7</code>
         <span id="profile-chip" class="profile-chip">Lv 85 Epic</span>
       </div>
+
+      <nav class="sheet-tabs" role="tablist" aria-label="Sheets">
+        <button class="sheet-tab is-active" type="button" data-view="calculator" role="tab" aria-selected="true">Calculator</button>
+        <button class="sheet-tab" type="button" data-view="modgem" role="tab" aria-selected="false">Mod gem</button>
+        <button class="sheet-tab" type="button" data-view="benchmarks" role="tab" aria-selected="false">Benchmarks</button>
+        <button class="sheet-tab" type="button" data-view="reference" role="tab" aria-selected="false">Reference</button>
+        <span class="tab-spacer"></span>
+        <span class="status-note">E7 Gear Sheet · offline</span>
+      </nav>
 
       <main class="sheet-area">
         <section id="view-calculator" class="sheet-view is-active" aria-label="Calculator">
@@ -48,12 +57,8 @@
             </div>
             <div class="setup-group flat-group">
               <span class="setup-label" id="flat-label">Flat stats <span class="muted">· Lv 85</span></span>
-              <div class="segmented flat-control" id="flat-control" role="group" aria-labelledby="flat-label">
-                <button type="button" data-flat="0" class="is-active" aria-pressed="true">0</button>
-                <button type="button" data-flat="1" aria-pressed="false">1</button>
-                <button type="button" data-flat="2" aria-pressed="false">2</button>
-                <button type="button" data-flat="3" aria-pressed="false">3</button>
-              </div>
+              <div class="flat-control" id="flat-control" role="group" aria-labelledby="flat-label"></div>
+              <span id="flat-summary" class="flat-summary" aria-live="polite"></span>
               <p id="flat-error" class="flat-error" hidden></p>
             </div>
             <div class="setup-group">
@@ -86,7 +91,7 @@
                 <select id="roll-target" aria-label="Substat receiving the enhancement roll"></select>
               </label>
               <label class="add-roll-field">
-                <span>Roll value</span>
+                <span id="roll-value-label">Roll value</span>
                 <select id="roll-value" aria-label="Value of the enhancement roll"></select>
               </label>
               <button id="add-roll" class="button primary" type="button">Add roll</button>
@@ -127,7 +132,7 @@
                 </table>
               </div>
               <p id="flat-note" class="flat-note" hidden></p>
-              <p class="hint">Pick a valid single roll from <strong>BASE</strong>, or type any value. Add <code>+3</code> rolls with the box above; they only land on substats with a base value. The row shows <code>base → total</code>. On Lv 85, flat ATK / HP / DEF set in the setup bar lower the Bench values in reachability, not this score. Main stats and set bonuses are ignored.</p>
+              <p class="hint">Pick a valid single roll from <strong>BASE</strong>, or type any value. Add <code>+3</code> rolls with the box above; they land on substats with a base value or on a flat stat marked present. The row shows <code>base → total</code>. On Lv 85, flats lower the Bench values in reachability, not this score: every roll on a flat, base roll included, costs one Target / roll. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
             </div>
 
             <div class="side-column">
@@ -135,16 +140,6 @@
                 <div class="panel-heading compact">
                   <h2>Benchmark reachability</h2>
                 </div>
-                <div class="mod-gem-bar">
-                  <span class="setup-label">Mod gem</span>
-                  <div class="segmented mod-gem-control" id="mod-gem-control" role="group" aria-label="Substat mod gem mode">
-                    <button type="button" data-mod-gem="off" aria-pressed="false">Off</button>
-                    <button type="button" data-mod-gem="same" aria-pressed="false">Same stat</button>
-                    <button type="button" data-mod-gem="any" class="is-active" aria-pressed="true">Any stat</button>
-                  </div>
-                </div>
-                <div id="mod-plan" class="mod-plan"></div>
-                <div id="flat-gem-plan" class="flat-gem-plan" hidden></div>
                 <div class="table-wrap">
                   <table class="reach-table" id="reach-table">
                     <thead>
@@ -162,6 +157,26 @@
                 <p class="hint" id="reach-note">Best-case = current score + max points for each remaining roll.</p>
               </section>
             </div>
+          </div>
+        </section>
+
+        <section id="view-modgem" class="sheet-view" aria-label="Mod gem" hidden>
+          <div class="view-heading">
+            <h2>Substat modification gem</h2>
+            <p>One Greater gem conversion, projected live at the gear's current enhancement stage.</p>
+          </div>
+          <div class="sheet-panel modgem-panel">
+            <div class="mod-gem-bar">
+              <span class="setup-label">Mod gem</span>
+              <div class="segmented mod-gem-control" id="mod-gem-control" role="group" aria-label="Substat mod gem mode">
+                <button type="button" data-mod-gem="off" aria-pressed="false">Off</button>
+                <button type="button" data-mod-gem="same" aria-pressed="false">Same stat</button>
+                <button type="button" data-mod-gem="any" class="is-active" aria-pressed="true">Any stat</button>
+              </div>
+            </div>
+            <div id="mod-gem-live" class="modgem-live"></div>
+            <div id="mod-plan" class="mod-plan"></div>
+            <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a flat target scores zero points but lowers the Bench by one Target / roll. One gem per gear. Reachability on the Calculator tab is raw.</p>
           </div>
         </section>
 
@@ -190,9 +205,9 @@
                   <tbody>
                     <tr><td>ATK% / HP% / DEF% / EFF% / ER%</td><td>1.000</td><td>1.111</td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>SPD</td><td>2.000</td><td>2.000</td><td>8.00</td><td>10.00</td></tr>
-                    <tr><td>Crit Chance %</td><td>1.600</td><td>1.667</td><td>8.00</td><td>10.00</td></tr>
-                    <tr><td>Crit Damage %</td><td>1.143 <span class="muted">(8/7)</span></td><td>1.250 <span class="muted">(10/8)</span></td><td>8.00</td><td>10.00</td></tr>
-                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: lowers Bench values, not the gear score (first flat 8 pts, then one Target / roll each)</td></tr>
+                    <tr><td>Crit Chance %</td><td>1.600 <span class="muted">(8/5)</span></td><td>1.667 <span class="muted">(5/3)</span></td><td>8.00</td><td>10.00</td></tr>
+                    <tr><td>Crit Damage %</td><td>1.143 <span class="muted">(8/7)</span></td><td>1.250 <span class="muted">(5/4)</span></td><td>8.00</td><td>10.00</td></tr>
+                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: lowers Bench, not the gear score — one Target / roll for every roll on a flat, base roll included, good or bad</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -219,11 +234,11 @@
               <h3>Score formulas</h3>
               <div class="formula-block">
                 <span class="formula-tag">Lv 85 · Epic</span>
-                <code>ATK% + HP% + DEF% + EFF% + ER% + SPD×2 + CC%×1.6 + CD%×(8/7)</code>
+                <code>ATK% + HP% + DEF% + EFF% + ER% + SPD×2 + CC%×(8/5) + CD%×(8/7)</code>
               </div>
               <div class="formula-block">
                 <span class="formula-tag">Lv 88 · Epic</span>
-                <code>(ATK% + HP% + DEF% + EFF% + ER%)×10/9 + SPD×2 + CC%×10/6 + CD%×10/8</code>
+                <code>(ATK% + HP% + DEF% + EFF% + ER%)×10/9 + SPD×2 + CC%×(5/3) + CD%×(5/4)</code>
               </div>
               <p class="hint">Level 85 uses the 8-point system; Level 88 uses the 10-point system. Both are Epic only; the target per roll is adjustable in the setup bar.</p>
             </article>
@@ -237,7 +252,10 @@
                 <li><strong>Reachability</strong> = current score + remaining rolls × max roll value ≥ benchmark.</li>
                 <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 6.0857 ≈ 6.08</code>.</li>
                 <li>The Lv 88 target of 8.04 is the calibrated 10-point-system average per roll.</li>
-                <li>Main stats and set bonuses are not part of the score. On Lv 85, flat stats lower the Bench values (first flat 8 points, each extra flat one target per roll, default 6.08) but never the gear score. Lv 88 ignores flats.</li>
+                <li>Main stats and set bonuses are not part of the score. On Lv 85, flats lower the Bench values but never the gear score: every roll on a flat, base roll included, costs one target per roll (default 6.08), good or bad. Lv 88 ignores flats.</li>
+                <li>Examples with the default target: one flat (base roll only) lowers Bench by 6.08, one flat with one added roll by 12.16, two flats by 12.16. Hover any Bench number for its full calculation.</li>
+                <li>At most one flat can be <strong>good</strong> — that only labels its rolls and keeps it out of the +15 mod suggestion; it does not change the Bench math.</li>
+                <li>A roll can land on a present flat stat: it uses one of the nine rolls but adds no score. The +15 flat-stat mod only offers bad flats still at their base roll, and adds that flat's one Target/roll reduction back to the Bench.</li>
               </ul>
             </article>
 
@@ -252,29 +270,22 @@
                     <tr><td>ATK / HP / DEF / EFF / ER %</td><td>4 – 8</td><td>8.00</td></tr>
                     <tr><td>Speed</td><td>2 – 4</td><td>8.00</td></tr>
                     <tr><td>Crit Damage</td><td>4 – 7</td><td>8.00</td></tr>
-                    <tr><td>Crit Chance <span class="muted">(excluded)</span></td><td>2 – 4</td><td>6.40</td></tr>
+                    <tr><td>Crit Chance</td><td>2 – 4</td><td>6.40</td></tr>
                   </tbody>
                 </table>
               </div>
               <ul class="notes-list">
                 <li>Lv 85 only. <strong>Off</strong> excludes the gem; <strong>Same stat</strong> rerolls one substat into itself; <strong>Any stat</strong> also allows a stat not already on the gear.</li>
-                <li>Only a substat still at <strong>one base roll</strong> can be modded. If a roll lands on it, the sheet switches to another eligible substat.</li>
-                <li>Same-stat mods keep the higher value. Crit Chance is excluded as a target ("88 or lower" values are 1 lower).</li>
-                <li>Best-case reachability adds the gem's max points at every stage.</li>
-                <li>Gear with flat stats cannot use a mod gem; gem points are zero at every stage.</li>
+                <li>Any substat still at <strong>one base roll</strong> can be the source — percentage or flat, good or bad. An added roll of any kind disqualifies it; the sheet switches to another eligible substat.</li>
+                <li>Same-stat mods keep the higher value. Crit Chance is a valid target (Greater 2–4, worth 6.40 pts at Lv 85).</li>
+                <li>Targets are empty percentage stats, SPD, Crit Damage and Crit Chance, plus flat ATK / HP / DEF not already on the gear. A flat target adds zero score points but lowers the Bench by one Target / roll; it is shown as a Bench reduction.</li>
+                <li>The projection is calculated live in the <strong>Mod gem</strong> tab at the gear's current stage, with full precision — rounding happens only for display. Reachability on the Calculator tab is raw.</li>
               </ul>
             </article>
           </div>
         </section>
       </main>
 
-      <footer class="sheet-tabs" role="tablist" aria-label="Sheets">
-        <button class="sheet-tab is-active" type="button" data-view="calculator" role="tab" aria-selected="true">Calculator</button>
-        <button class="sheet-tab" type="button" data-view="benchmarks" role="tab" aria-selected="false">Benchmarks</button>
-        <button class="sheet-tab" type="button" data-view="reference" role="tab" aria-selected="false">Reference</button>
-        <span class="tab-spacer"></span>
-        <span class="status-note">E7 Gear Sheet · offline</span>
-      </footer>
     </div>
 
     <script src="calc.js"></script>

@@ -9,11 +9,11 @@ A portable, offline Windows app that calculates Epic Seven gear scores and check
 - Enhancement: `+0`, `+3`, `+6`, `+9`, `+12`, `+15`
 - Substats (default order): ATK%, HP%, DEF%, Effectiveness%, Effect Resist%, SPD, Crit Chance%, Crit Damage%
 - Each substat has a dropdown of valid single-roll values for the gear profile (e.g. 4–8% for Lv 85 ATK%). SPD ranges are 2–5 for Lv 85 Epic (5 is rare) and 3–5 for Lv 88 Epic. Typing a value directly is still allowed.
-- An **Add enhancement roll** box lets you pick a **substat** and a **roll value**, then add the roll. The substat list contains only stats that already have a base value (the 3 or 4 substats the gear rolled with). Each add leaves the base untouched, advances the enhancement level by `+3` and the roll count by one, and updates the score immediately. Added rolls are listed with remove buttons; the row also shows `base → total`.
+- An **Add enhancement roll** box lets you pick a **substat** and a **roll value**, then add the roll. The substat list contains only stats that already have a base value (the 3 or 4 substats the gear rolled with), plus any flat stat marked present. A roll added to a flat advances the enhancement level by `+3` and uses one of the nine rolls but adds **no score**; it is listed with a `FLAT` / `good` tag and can be removed individually. Each add leaves the base untouched and updates the score immediately. Added rolls are listed with remove buttons; the row also shows `base → total`.
 - Each added roll advances the displayed enhancement level by `+3` and the roll count by one (capped at `+15`). Changing the Enhance buttons rebalances the added rolls to match the selected stage.
 - The substat grid has three columns — **Substat** (the name with its BASE value picker right next to it), **Value + Rolls** (custom value, `+3` chips, and `base → total`), and **Points** — with the total gear score in the footer. Substats with a base value stay grouped at the top in the order their base values were entered (first entered stays topmost); empty substats sit below them in the default order. Setting or clearing a base value moves its row between the groups automatically.
 
-Main stats and set bonuses are ignored entirely. On **Lv 85 Epic only**, a **Flat stats** control (0–3) marks how many of the gear's substats are flat ATK / HP / DEF; their values are irrelevant, only the count matters. Lv 88 ignores flats. A gear with flat stats cannot use the base-roll mod gem; at +15 a separate panel recommends modding one flat stat instead.
+Main stats and set bonuses are ignored entirely. On **Lv 85 Epic only**, the **Flat stats** area toggles **Flat ATK / HP / DEF** individually as present and lets you mark any present one **good** (you are happy for rolls to land there); their values are irrelevant, only presence matters. The flat count is derived from what is present. Lv 88 ignores flats. Flats do **not** disable the mod gem — a flat can be the gem source or target as long as only its base roll is there.
 
 **Score**
 
@@ -22,7 +22,7 @@ Level 85 uses the 8-point system:
 ```
 Score = ATK% + HP% + DEF% + EFF% + ER%
       + SPD × 2
-      + Crit Chance% × 1.6
+      + Crit Chance% × 8/5
       + Crit Damage% × 8/7
 ```
 
@@ -31,21 +31,23 @@ Level 88 uses the 10-point system:
 ```
 Score = (ATK% + HP% + DEF% + EFF% + ER%) × 10/9
       + SPD × 2
-      + Crit Chance% × 10/6
-      + Crit Damage% × 10/8
+      + Crit Chance% × 5/3
+      + Crit Damage% × 5/4
 ```
 
 The extended 5-speed roll on Lv 85 Epic uses the normal SPD weight and is worth 10 points. Reachability projections deliberately keep using the standard 8-point maximum for Lv 85 gear (see below).
 
-**Flat adjustment (Lv 85 only):** flat ATK / HP / DEF substats do **not** change the gear score. They only lower the **Bench** value at every stage in reachability, because those rolls cannot land on a scoring stat:
+**Flat adjustment (Lv 85 only):** flat ATK / HP / DEF substats do **not** change the gear score. They only lower the **Bench** value at every stage in reachability, because those rolls cannot land on a scoring stat. At most **one** flat can be marked **good**; clicking Good on another flat moves the marker. The marker only labels rolls in the roll log and keeps that flat out of the `+15` mod suggestion — it does not change the Bench.
 
 ```
-adjustment = 0                                when n = 0
-adjustment = 8 + (n − 1) × Target / roll      when n ≥ 1
-Bench      = rolls × Target / roll − adjustment
+rolls on flats = (number of present flats) + (added rolls on them)
+target         = editable Target / roll
+
+adjustment = rolls on flats × target
+Bench      = rolls at stage × target − adjustment
 ```
 
-The first flat costs one Lv 85 max roll (8 points) and ignores the editable **Target / roll**; every additional flat costs one Target / roll. With the default 6.08 target, the adjustment for one/two/three flats is 8.00 / 14.08 / 20.16 (with a target of 7: 8.00 / 15.00 / 22.00). The gear score and best-case score are unchanged, so a lower Bench makes stages easier to reach. Lv 88 Epic ignores the flat count. A gear has at most four substat slots, so an error is shown when `flat count + base-valued percentage stats > 4` (the score is still calculated).
+Every roll on a flat costs exactly one Target / roll, including its base roll, whether the flat is good or bad. With the default 6.08 target: one flat lowers Bench by 6.08, one flat with one added roll by 12.16, two flats by 12.16, and two flats with one added roll by 18.24. The gear score and best-case score are unchanged, so a lower Bench makes stages easier to reach. Hover any Bench number to see its full calculation (`rolls × target − each flat component = Bench`). Lv 88 Epic ignores flats. A gear has at most four substat slots, so an error is shown when `flat count + base-valued percentage stats > 4` (the score is still calculated).
 
 **Benchmarks** are cumulative targets, `rolls at stage × target per roll`:
 
@@ -63,39 +65,27 @@ remaining rolls = rolls(stage) − rolls(current stage)
 best-case score = current score + remaining rolls × max points per roll
 ```
 
-A maximum roll is worth **8 points on Lv 85** and **10 points on Lv 88** for every non-flat stat. A stage is reachable when the best-case score is at least that stage's benchmark. Results are shown as `Reachable`, `Not reachable`, `Met`, or `Below`; stages already passed are shown as `—`.
+A maximum roll is worth **8 points on Lv 85** and **10 points on Lv 88** for every non-flat stat. A stage is reachable when the best-case score is at least that stage's benchmark. Results are shown as `Reachable`, `Not reachable`, `Met`, or `Below`; stages already passed are shown as `—`. Reachability is **raw** — the mod gem projection lives in its own tab and is never added here.
 
-### Substat modification gem (Lv 85 only)
+The four sheets — **Calculator**, **Mod gem**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
 
-The **Mod gem** control in the reachability panel has three modes: **Off**, **Same stat** (ATK% → ATK%), and **Any stat** (ATK% → any substat not already on the gear). Lv 88 gear ignores the setting.
+### Mod gem tab (Lv 85 only)
 
-Gear with one or more flat stats has the mod gem disabled: the buttons are inactive and gem points are zero at every stage. The flat-stat mod panel below covers that case separately.
+The **Mod gem** tab has three modes: **Off**, **Same stat**, and **Any stat**. Lv 88 gear ignores the setting.
 
-A Greater gem can only be used on a substat that is still at **one base roll** — no `+3` roll has landed on it. The sheet tracks this per substat at every stage: if a projected roll lands on the gem source, the calculation switches to another eligible substat, or drops the gem gain to zero if none remain. Remaining rolls in the projection are placed on the other substats so the chosen source stays at one base roll.
+Every substat on the gear can be the **source** — percentage stats and flat ATK / HP / DEF, whether marked good or not — as long as only its **base roll** is there. The sole disqualifier is an added roll: a `+3` roll on a percentage stat or a flat roll on a flat. A flat source is worth 0 score points, and flats also count as destinations when checking whether a remaining roll would force the source off its base roll.
 
-Best-case reachability includes the extra points from the single best gem use at every stage:
+**Targets** are empty percentage stats (ATK / HP / DEF / EFF / ER), SPD, Crit Damage, **Crit Chance** (Greater 2–4, worth 6.40 pts at Lv 85), and flat ATK / HP / DEF not already on the gear. A same-stat mod keeps the higher of the old and new values. Only **one** conversion is projected per gear.
 
-```
-best-case score = current score + remaining rolls × max points per roll + gem points
-```
-
-Gem points = the highest `(new points − old points)` over all eligible sources and allowed targets, floored at zero. The Greater base-roll maximums ("88 or lower") are pct 8, SPD 4, and CD 7 — each worth 8 points at Lv 85. Crit Chance is excluded as a target because its mod value is 1 lower. A same-stat mod keeps the higher of the old and new values; a target already present on the gear is not allowed (except the same stat itself).
-
-### Flat-stat mod at +15 (Lv 85 only)
-
-When a gear is at **+15**, has **at least one flat stat**, and already **meets** the old flat-reduced Bench at +15 (the reachability row reads `Met`), a **Flat-stat mod · +15** panel appears in the reachability card. It tells you which Greater gem conversion closes the remaining gap to the intended score.
-
-Only **one** flat can be modded away, so the remaining `n − 1` flats stay worth zero. The target therefore uses `9 − (n − 1)` rolls instead of the full 9:
+The tab does its own **live calculation at the gear's current enhancement stage**: gear score, remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a flat target scores **0 points** but adds a flat, lowering the Bench by one Target/roll (e.g. `Bench 54.72 → 48.64 after mod`). Reachability on the Calculator tab stays raw, so these gem results are shown only here.
 
 ```
-target score = (9 − (flat count − 1)) × target per roll
-deficit      = target score − current gear score
-min value    = deficit ÷ weight(target stat)
+gem points      = highest (new points − old points) over eligible sources and targets, floored at zero
+projected score = current gear score + gem points
+flat conversion = 0 score points, Bench − Target / roll
 ```
 
-With the default 6.08 target the goal is **54.72 / 48.64 / 42.56** for one, two, or three flats — exactly the old flat-reduced Bench **+ 8 points** (one Greater max roll). Since the old Bench must already be met, `0 < deficit ≤ 8`.
-
-The target stat is chosen from substats **not already on the gear** (Crit Chance is excluded). **Auto** ranks by score weight — SPD ×2, then CD ×8/7, then pct ×1 — so it needs the smallest value; the dropdown also lets you pick a target manually. The panel shows the minimum value needed, e.g. `≥ 3.04 SPD (Greater 2–4) → +6.08 pts`, using the Greater ranges pct **4–8**, SPD **2–4**, CD **4–7**. Values above the max are flagged as unachievable; values below the min mean the gem will overshoot. The displayed value is rounded up to two decimals so the projected score always reaches the target.
+All calculations use full precision — scoring weights are exact fractions (`8/5`, `8/7`, `10/9`, `5/3`, `5/4`) — and rounding happens only when numbers are displayed.
 
 ## Run from source
 

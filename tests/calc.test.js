@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const calc = require("../web/calc.js");
 
-const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, flatStatModPlan, normalizeFlatCount, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, round2 } = calc;
+const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, normalizeFlatCount, normalizeFlats, normalizeFlatRolls, countFlatRolls, countPresentFlats, countGoodFlats, countBadFlats, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, FLAT_STAT_KEYS, round2 } = calc;
 
 function benchmarks(profile, perRoll) {
   return buildBenchmarkTable(profile, perRoll).map((row) => round2(row.benchmark));
@@ -51,7 +51,7 @@ test("benchmark target per roll is adjustable without mutating profiles", () => 
 test("reachability uses the adjusted target per roll", () => {
   const p = getProfile(85);
   const base = buildReachability(p, 0, 24.32, true);
-  const raised = buildReachability(p, 0, 24.32, true, null, 7);
+  const raised = buildReachability(p, 0, 24.32, true, 7);
 
   assert.equal(base[1].benchmark, 30.4);
   assert.equal(raised[1].benchmark, 35);
@@ -179,10 +179,12 @@ test("score uses the stacked value for a substat with multiple rolls", () => {
 
 const blankStats = () => ({ atk: "", hp: "", def: "", spd: "", cc: "", cd: "", eff: "", er: "" });
 const blankRolls = () => ({ atk: [], hp: [], def: [], spd: [], cc: [], cd: [], eff: [], er: [] });
+const blankFlatRolls = () => ({ atk: 0, hp: 0, def: 0 });
+const flatsWith = (n) => normalizeFlats(null, n);
 
 test("Greater mod gem uses the level 88-or-lower base roll maximums", () => {
-  assert.deepEqual(GREATER_MOD_MAX, { pct: 8, spd: 4, cd: 7 });
-  assert.equal(GREATER_MOD_MAX.cc, undefined);
+  assert.deepEqual(GREATER_MOD_MAX, { pct: 8, spd: 4, cc: 4, cd: 7 });
+  assert.equal(GREATER_MOD_MAX.cc, 4); // one lower than a normal roll
 });
 
 test("mod gem is disabled off, on Lv88, or with no eligible substat", () => {
@@ -235,7 +237,7 @@ test("any-stat mode excludes stats already on the gear", () => {
   assert.equal(gem.points, 4);
 });
 
-test("any-stat mode excludes Crit Chance as a target", () => {
+test("any-stat mode allows Crit Chance but prefers a higher-value target", () => {
   const p = getProfile(85);
   const stats = Object.assign(blankStats(), {
     atk: 4, hp: 4, def: 4, spd: 3, cd: 7, eff: 4, er: 4,
@@ -254,39 +256,20 @@ test("a lone substat cannot be modded while rolls remain", () => {
   assert.equal(gem.points, 4);
 });
 
-test("reachability projects gem points into every stage of Lv85 gear", () => {
-  const p = getProfile(85);
-  const stats = Object.assign(blankStats(), { atk: 4, hp: 4, spd: 3 });
-  const modGem = { mode: "any", stats: stats, plusThree: blankRolls() };
-  const rows = buildReachability(p, 0, 14, true, modGem);
-  assert.ok(rows.every((row) => row.gemPoints === 4));
-  assert.ok(rows.every((row) => Math.abs(row.rawBestCase + row.gemPoints - row.bestCase) < 1e-9));
-  assert.equal(rows[0].rawBestCase, 14); // no remaining rolls
-  assert.equal(rows[0].bestCase, 18); // 14 + 4 gem
-  assert.equal(rows[5].rawBestCase, 54); // 14 + 5*8
-  assert.equal(rows[5].bestCase, 58); // 54 + 4 gem
-  assert.equal(rows[5].gemSourceLabel, "ATK%");
-  assert.equal(rows[5].gemSourceValue, 4);
-  assert.equal(rows[5].gemSourcePoints, 4);
-  assert.equal(rows[5].gemTargetPoints, 8);
-  assert.ok(Math.abs(rows[5].gemSourcePoints + rows[5].gemPoints - rows[5].gemTargetPoints) < 1e-9);
-});
-
-test("reachability with a gem leaves Lv88 and past stages untouched", () => {
+test("reachability stays raw — no gem points are folded into best-case", () => {
   const p85 = getProfile(85);
   const p88 = getProfile(88);
-  const stats = Object.assign(blankStats(), { atk: 4, hp: 4, spd: 3 });
-  const modGem = { mode: "any", stats: stats, plusThree: blankRolls() };
+  const rows = buildReachability(p85, 0, 14, true);
+  assert.equal(rows[0].bestCase, 14);
+  assert.equal(rows[5].bestCase, 54); // 14 + 5*8
+  assert.ok(rows.every((row) => row.gemPoints === undefined));
 
-  const l88 = buildReachability(p88, 0, 14, true, modGem);
-  assert.ok(l88.every((row) => row.gemPoints === 0));
-  assert.ok(l88.every((row) => row.rawBestCase === row.bestCase));
+  const l88 = buildReachability(p88, 0, 14, true);
   assert.equal(l88[5].bestCase, 64); // 14 + 5*10
 
-  const past = buildReachability(p85, 9, 14, true, modGem);
-  assert.equal(past[0].gemPoints, 0);
+  const past = buildReachability(p85, 9, 14, true);
   assert.equal(past[0].bestCase, null);
-  assert.equal(past[5].bestCase, 34); // 14 + 2*8 + 4
+  assert.equal(past[5].bestCase, 30); // 14 + 2*8
 });
 
 test("flat count is clamped to an integer from 0 to 3", () => {
@@ -299,7 +282,7 @@ test("flat count is clamped to an integer from 0 to 3", () => {
   assert.equal(normalizeFlatCount("3"), 3);
 });
 
-test("flat adjustment is 8 + (n−1) × target and never changes the score", () => {
+test("flat adjustment is one target per roll and never changes the score", () => {
   const p85 = getProfile(85);
   const p88 = getProfile(88);
   const stats = Object.assign(blankStats(), { atk: 8, spd: 4 });
@@ -307,18 +290,18 @@ test("flat adjustment is 8 + (n−1) × target and never changes the score", () 
   assert.equal(computeScore(p85, stats, 3, 7).total, 16); // extra args are ignored
 
   assert.equal(resolveFlatAdjustment(p85, 0), 0);
-  assert.equal(resolveFlatAdjustment(p85, 1), 8);
-  assert.equal(round2(resolveFlatAdjustment(p85, 2)), 14.08);
-  assert.equal(round2(resolveFlatAdjustment(p85, 3)), 20.16);
+  assert.equal(round2(resolveFlatAdjustment(p85, 1)), 6.08);
+  assert.equal(round2(resolveFlatAdjustment(p85, 2)), 12.16);
+  assert.equal(round2(resolveFlatAdjustment(p85, 3)), 18.24);
 
   // Invalid overrides fall back to the Lv85 default of 6.08.
-  assert.equal(round2(resolveFlatAdjustment(p85, 2, 0)), 14.08);
-  assert.equal(round2(resolveFlatAdjustment(p85, 2, -3)), 14.08);
+  assert.equal(round2(resolveFlatAdjustment(p85, 2, 0)), 12.16);
+  assert.equal(round2(resolveFlatAdjustment(p85, 2, -3)), 12.16);
 
-  // A custom Target / roll scales only the extra flats.
-  assert.equal(resolveFlatAdjustment(p85, 1, 7), 8);
-  assert.equal(resolveFlatAdjustment(p85, 2, 7), 15);
-  assert.equal(resolveFlatAdjustment(p85, 3, 7), 22);
+  // A custom Target / roll scales every flat roll.
+  assert.equal(resolveFlatAdjustment(p85, 1, 7), 7);
+  assert.equal(resolveFlatAdjustment(p85, 2, 7), 14);
+  assert.equal(resolveFlatAdjustment(p85, 3, 7), 21);
 
   // Lv88 Epic ignores flats entirely.
   assert.equal(resolveFlatAdjustment(p88, 3, 8.04), 0);
@@ -329,12 +312,12 @@ test("flat adjustment lowers the Bench column and changes the verdict", () => {
   const stats = Object.assign(blankStats(), { atk: 10 }); // score 10, unaffected by flats
   const score = computeScore(p, stats);
   assert.equal(score.total, 10);
-  assert.equal(round2(resolveFlatAdjustment(p, 2)), 14.08);
+  assert.equal(round2(resolveFlatAdjustment(p, 2)), 12.16);
 
-  const flat = buildReachability(p, 0, score.total, true, null, undefined, 2);
+  const flat = buildReachability(p, 0, score.total, true, undefined, 2);
   assert.deepEqual(
     flat.map((row) => round2(row.benchmark)),
-    [10.24, 16.32, 22.4, 28.48, 34.56, 40.64]
+    [12.16, 18.24, 24.32, 30.4, 36.48, 42.56]
   );
 
   // Best case is unchanged by flats: 10 + 5 × 8 = 50.
@@ -344,12 +327,12 @@ test("flat adjustment lowers the Bench column and changes the verdict", () => {
   assert.equal(unchanged[5].reachable, false); // 50 < 54.72
 
   assert.equal(flat[5].bestCase, 50);
-  assert.equal(flat[5].reachable, true); // 50 ≥ 40.64
+  assert.equal(flat[5].reachable, true); // 50 ≥ 42.56
   assert.equal(flat[5].state, "reachable");
 
   // Past stages show the reduced Bench too.
-  const past = buildReachability(p, 9, score.total, true, null, undefined, 2);
-  assert.equal(round2(past[0].benchmark), 10.24);
+  const past = buildReachability(p, 9, score.total, true, undefined, 2);
+  assert.equal(round2(past[0].benchmark), 12.16);
   assert.equal(past[0].state, "past");
 
   // A gear with no flats keeps the original benchmark table.
@@ -360,113 +343,197 @@ test("flat adjustment lowers the Bench column and changes the verdict", () => {
   );
 });
 
-test("a single flat lowers the Bench column by 8", () => {
+test("a single flat lowers the Bench column by one target per roll", () => {
   const p = getProfile(85);
   const score = computeScore(p, blankStats());
   assert.equal(score.total, 0);
-  assert.equal(resolveFlatAdjustment(p, 1), 8);
+  assert.equal(round2(resolveFlatAdjustment(p, 1)), 6.08);
 
-  const rows = buildReachability(p, 0, score.total, true, null, undefined, 1);
+  const rows = buildReachability(p, 0, score.total, true, undefined, 1);
   assert.deepEqual(
     rows.map((row) => round2(row.benchmark)),
-    [16.32, 22.4, 28.48, 34.56, 40.64, 46.72]
+    [18.24, 24.32, 30.4, 36.48, 42.56, 48.64]
   );
 
-  // An edited target changes the benchmark base, but not the flat adjustment.
-  const custom = buildReachability(p, 0, score.total, true, null, 7, 1);
-  assert.equal(custom[0].benchmark, 20); // 4 × 7 − 8
+  // An edited target changes the benchmark base and the flat adjustment.
+  const custom = buildReachability(p, 0, score.total, true, 7, 1);
+  assert.equal(custom[0].benchmark, 21); // 4 × 7 − 7
 });
 
-test("flat stats disable the mod gem in reachability", () => {
+test("flats lower the Bench but never add gem points to best-case", () => {
   const p = getProfile(85);
-  const stats = Object.assign(blankStats(), { atk: 4, hp: 4, spd: 3 });
-  const modGem = { mode: "any", stats: stats, plusThree: blankRolls() };
-
-  const withFlats = buildReachability(p, 0, 14, true, modGem, undefined, 1);
-  assert.ok(withFlats.every((row) => row.gemPoints === 0));
-  assert.ok(withFlats.every((row) => row.bestCase === row.rawBestCase));
-
-  const noFlats = buildReachability(p, 0, 14, true, modGem, undefined, 0);
-  assert.equal(noFlats[5].gemPoints, 4);
+  const rows = buildReachability(p, 0, 14, true, undefined, 2, { atk: 0, hp: 1, def: 0 });
+  assert.equal(round2(rows[5].benchmark), 36.48);
+  assert.equal(rows[5].bestCase, 54); // 14 + 5*8, no gem component
+  assert.ok(rows.every((row) => row.gemPoints === undefined));
 });
 
 test("Greater mod ranges match the reference table", () => {
   assert.deepEqual(GREATER_MOD_RANGE.pct, { min: 4, max: 8 });
   assert.deepEqual(GREATER_MOD_RANGE.spd, { min: 2, max: 4 });
+  assert.deepEqual(GREATER_MOD_RANGE.cc, { min: 2, max: 4 });
   assert.deepEqual(GREATER_MOD_RANGE.cd, { min: 4, max: 7 });
-  assert.equal(GREATER_MOD_RANGE.cc, undefined);
 });
 
-test("flat-stat mod plan only applies at +15 with flats on Lv 85", () => {
-  const stats = Object.assign(blankStats(), { atk: 8, hp: 8 });
-  assert.equal(flatStatModPlan(getProfile(85), 12, 48.64, 1, stats, blankRolls()), null);
-  assert.equal(flatStatModPlan(getProfile(85), 15, 48.64, 0, stats, blankRolls()), null);
-  assert.equal(flatStatModPlan(getProfile(88), 15, 48.64, 1, stats, blankRolls()), null);
-});
-
-test("flat-stat target uses 9 − (n − 1) rolls", () => {
+test("flat stats are eligible gem sources at one base roll, good or bad", () => {
   const p = getProfile(85);
-  assert.equal(flatStatModPlan(p, 15, 46.72, 1, blankStats(), blankRolls()).target, 54.72);
-  assert.equal(flatStatModPlan(p, 15, 40.64, 2, blankStats(), blankRolls()).target, 48.64);
-  assert.equal(flatStatModPlan(p, 15, 34.56, 3, blankStats(), blankRolls()).target, 42.56);
+  const goodFlat = normalizeFlats({ hp: { present: true, good: true } });
+  const gem = bestGreaterModGain("any", p, blankStats(), blankRolls(), 0, goodFlat, blankFlatRolls());
+  assert.ok(gem);
+  assert.equal(gem.sourceKey, "hp");
+  assert.equal(gem.sourceLabel, "Flat HP");
+  assert.equal(gem.sourcePoints, 0);
+  assert.equal(gem.points, 8); // base roll -> ATK% 8
+  assert.deepEqual(gem.eligibleKeys, ["hp"]);
+});
+
+test("an added roll disqualifies a flat but not another source", () => {
+  const p = getProfile(85);
+  const flats = normalizeFlats({ hp: { present: true, good: false } });
+  const flatRolls = { atk: 0, hp: 1, def: 0 };
+  assert.equal(bestGreaterModGain("any", p, blankStats(), blankRolls(), 0, flats, flatRolls), null);
+
+  const stats = Object.assign(blankStats(), { atk: 4 });
+  const gem = bestGreaterModGain("any", p, stats, blankRolls(), 0, flats, flatRolls);
+  assert.equal(gem.sourceKey, "atk");
+  assert.deepEqual(gem.eligibleKeys, ["atk"]);
+});
+
+test("a flat target scores zero points and lowers the Bench by Target/roll", () => {
+  const p = getProfile(85);
+  const stats = Object.assign(blankStats(), { atk: 4 });
+  const gem = bestGreaterModGain("any", p, stats, blankRolls(), 0, normalizeFlats(), blankFlatRolls(), 7);
+  assert.ok(gem.flat);
+  assert.equal(gem.flat.points, 0);
+  assert.equal(gem.flat.benchReduction, 7);
+  assert.equal(gem.flat.targetLabel, "Flat ATK");
+  assert.equal(gem.points, 4); // ATK% 4 → 8 is the best score option
+});
+
+test("Crit Chance is a valid Greater target", () => {
+  const p = getProfile(85);
+  const stats = Object.assign(blankStats(), {
+    atk: 8, hp: 8, def: 8, spd: 4, cd: 7, eff: 8, er: 8,
+  });
+  const flats = normalizeFlats({ hp: { present: true, good: false } });
+  const gem = bestGreaterModGain("any", p, stats, blankRolls(), 0, flats, blankFlatRolls());
+  assert.equal(gem.targetKey, "cc");
+  assert.equal(round2(gem.points), 6.4); // 4 × 8/5
+});
+
+test("a flat counts as a destination for remaining rolls", () => {
+  const p = getProfile(85);
+  const stats = Object.assign(blankStats(), { atk: 4 });
+  const flats = normalizeFlats({ hp: { present: true, good: false } });
+  // One percentage substat plus one flat leaves somewhere for the roll to land.
+  assert.ok(bestGreaterModGain("any", p, stats, blankRolls(), 3, flats, blankFlatRolls()));
+  // Without the flat, the single source cannot stay at one base roll.
+  assert.equal(bestGreaterModGain("any", p, stats, blankRolls(), 3), null);
+});
+
+test("flat state is tracked per stat, with good only meaningful when present", () => {
+  const flats = normalizeFlats();
+  assert.deepEqual(FLAT_STAT_KEYS, ["atk", "hp", "def"]);
+  assert.equal(countPresentFlats(flats), 0);
+  assert.equal(countGoodFlats(flats), 0);
+
+  flats.hp.present = true;
+  flats.hp.good = true;
+  flats.def.present = true; // bad flat
+  assert.equal(countPresentFlats(flats), 2);
+  assert.equal(countGoodFlats(flats), 1);
+  assert.equal(countBadFlats(flats), 1);
+  assert.equal(calc.FLAT_LABELS.hp, "Flat HP");
+
+  // "good" on an absent flat never counts.
+  flats.atk.good = true;
+  assert.equal(countGoodFlats(flats), 1);
+});
+
+test("legacy flat count migrates to absent flats with no good markers", () => {
+  const migrated = normalizeFlats(null, 2);
+  assert.deepEqual(migrated, {
+    atk: { present: true, good: false },
+    hp: { present: true, good: false },
+    def: { present: false, good: false },
+  });
+
+  // A saved per-stat payload wins over the legacy count. Only one flat can be
+  // good — the first in ATK / HP / DEF order is kept.
+  const saved = normalizeFlats({
+    atk: { present: true, good: true },
+    def: { present: true, good: true },
+  }, 1);
+  assert.equal(saved.atk.good, true);
+  assert.equal(saved.hp.present, false);
+  assert.equal(saved.hp.good, false);
+  assert.equal(saved.def.present, true);
+  assert.equal(saved.def.good, false);
+  assert.equal(calc.goodFlatKey(saved), "atk");
+  assert.equal(calc.goodFlatKey(normalizeFlats()), null);
+});
+
+test("flat rolls are counted per flat and never affect the score", () => {
+  const rolls = normalizeFlatRolls({ atk: 2, hp: "1", def: -4, spd: 9 });
+  assert.deepEqual(rolls, { atk: 2, hp: 1, def: 0 });
+  assert.equal(countFlatRolls(rolls), 3);
+  assert.equal(countFlatRolls(), 0);
+  assert.equal(countFlatRolls({ atk: 99, hp: 99, def: 99 }), 297);
+});
+
+test("every flat costs one target per roll, base roll included", () => {
+  const p = getProfile(85);
+  assert.equal(round2(resolveFlatAdjustment(p, 1, undefined, blankFlatRolls())), 6.08);
+  assert.equal(round2(resolveFlatAdjustment(p, 1, undefined, { atk: 0, hp: 1, def: 0 })), 12.16);
+  assert.equal(round2(resolveFlatAdjustment(p, 1, undefined, { atk: 0, hp: 2, def: 0 })), 18.24);
+  // Good or bad makes no difference to the cost.
+  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, blankFlatRolls())), 12.16);
+  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, { atk: 0, hp: 1, def: 0 })), 18.24);
+  // The editable Target / roll scales every flat roll.
+  assert.equal(resolveFlatAdjustment(p, 1, 7, blankFlatRolls()), 7);
+  assert.equal(resolveFlatAdjustment(p, 1, 7, { atk: 0, hp: 1, def: 0 }), 14);
+  // Lv 88 ignores flats entirely.
+  assert.equal(resolveFlatAdjustment(getProfile(88), 1, undefined, { atk: 0, hp: 2, def: 0 }), 0);
+});
+
+test("flat breakdown lists each flat and lowers the Bench", () => {
+  const p = getProfile(85);
+  const flats = normalizeFlats({
+    hp: { present: true, good: true },
+    def: { present: true, good: false },
+  });
+  const rolls = { atk: 0, hp: 1, def: 0 };
+  const parts = calc.flatAdjustmentParts(p, flats, rolls, undefined);
+
+  assert.deepEqual(parts.map((part) => part.key), ["hp", "def"]);
+  assert.equal(parts[0].label, "Flat HP base roll + 1 added roll");
+  assert.equal(round2(parts[0].points), 12.16);
+  assert.equal(parts[1].label, "Flat DEF base roll");
+  assert.equal(round2(parts[1].points), 6.08);
+  assert.equal(calc.flatAdjustmentParts(getProfile(88), flats, rolls).length, 0);
+
+  assert.equal(round2(resolveFlatAdjustment(p, countPresentFlats(flats), undefined, rolls)), 18.24);
+  const rows = buildReachability(p, 0, 0, true, undefined, countPresentFlats(flats), rolls);
+  assert.equal(round2(rows[5].benchmark), 36.48); // 54.72 − 18.24
   assert.deepEqual(
-    [1, 2, 3].map(function (n) {
-      return flatStatModPlan(p, 15, 0, n, blankStats(), blankRolls()).targetRolls;
-    }),
-    [9, 8, 7]
+    rows.map((row) => round2(row.benchmark)),
+    [6.08, 12.16, 18.24, 24.32, 30.4, 36.48]
   );
 });
 
-test("auto flat-stat mod picks the highest-weight stat and the minimum value needed", () => {
+test("one flat lowers every Bench row by one target per roll on it", () => {
   const p = getProfile(85);
-  const stats = Object.assign(blankStats(), { atk: 8, hp: 8, def: 8 });
-  const plan = flatStatModPlan(p, 15, 48.64, 1, stats, blankRolls());
+  const flatten = (rolls) =>
+    buildReachability(p, 0, 0, true, undefined, 1, rolls).map((row) => round2(row.benchmark));
 
-  assert.equal(plan.status, "plan");
-  assert.equal(plan.targetKey, "spd");
-  assert.equal(plan.targetLabel, "SPD");
-  assert.equal(round2(plan.deficit), 6.08);
-  assert.equal(round2(plan.minValue), 3.04);
-  assert.equal(plan.displayValue, 3.04);
-  assert.equal(round2(plan.points), 6.08);
-  assert.equal(round2(plan.finalScore), 54.72);
-  assert.equal(plan.auto, true);
-  assert.equal(plan.achievable, true);
-  assert.equal(plan.belowMin, false);
-  assert.deepEqual(plan.candidates.map(function (c) { return c.key; }), ["spd", "cd", "eff", "er"]);
-});
+  assert.deepEqual(flatten(blankFlatRolls()), [18.24, 24.32, 30.4, 36.48, 42.56, 48.64]);
+  assert.deepEqual(flatten({ atk: 0, hp: 1, def: 0 }), [12.16, 18.24, 24.32, 30.4, 36.48, 42.56]);
+  assert.deepEqual(flatten({ atk: 0, hp: 2, def: 0 }), [6.08, 12.16, 18.24, 24.32, 30.4, 36.48]);
 
-test("manual flat-stat target is respected and invalid choices fall back to auto", () => {
-  const p = getProfile(85);
-  const manual = flatStatModPlan(p, 15, 48.64, 1, blankStats(), blankRolls(), undefined, "cd");
-  assert.equal(manual.targetKey, "cd");
-  assert.equal(round2(manual.minValue), 5.32); // 6.08 ÷ (8/7)
-  assert.equal(manual.auto, false);
-
-  const invalid = flatStatModPlan(p, 15, 48.64, 1, blankStats(), blankRolls(), undefined, "cc");
-  assert.equal(invalid.targetKey, "spd");
-});
-
-test("flat-stat plan reports met and no eligible target", () => {
-  const p = getProfile(85);
-  const met = flatStatModPlan(p, 15, 54.72, 1, blankStats(), blankRolls());
-  assert.equal(met.status, "met");
-  assert.equal(met.target, 54.72);
-
-  const allStats = Object.assign(blankStats(), { atk: 8, hp: 8, def: 8, eff: 8, er: 8, spd: 4, cd: 7 });
-  const none = flatStatModPlan(p, 15, 48.64, 1, allStats, blankRolls());
-  assert.equal(none.status, "no-target");
-});
-
-test("flat-stat plan flags values outside the Greater range", () => {
-  const p = getProfile(85);
-  const tiny = flatStatModPlan(p, 15, 54.70, 1, blankStats(), blankRolls());
-  assert.equal(tiny.belowMin, true); // 0.02 ÷ 2 < SPD min 2
-  assert.equal(tiny.achievable, true);
-
-  const huge = flatStatModPlan(p, 15, 0, 1, blankStats(), blankRolls(), undefined, "spd");
-  assert.equal(round2(huge.minValue), 27.36);
-  assert.equal(huge.achievable, false);
+  // The projection is raw: best-case never contains a gem component.
+  const rows = buildReachability(p, 0, 14, true, undefined, 1, blankFlatRolls());
+  assert.equal(rows[5].bestCase, 54); // 14 + 5*8
+  assert.ok(rows.every((row) => row.gemPoints === undefined));
 });
 
 test("substat slot overflow is reported but does not block scoring", () => {
@@ -479,5 +546,5 @@ test("substat slot overflow is reported but does not block scoring", () => {
   // The score is still calculated with an invalid combination; the adjustment
   // is reported rather than blocking it.
   assert.equal(computeScore(getProfile(85), threeBase).total, 15);
-  assert.equal(round2(resolveFlatAdjustment(getProfile(85), 3)), 20.16);
+  assert.equal(round2(resolveFlatAdjustment(getProfile(85), 3)), 18.24);
 });

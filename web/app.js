@@ -16,9 +16,16 @@
     parseValue,
     buildBenchmarkTable,
     buildReachability,
-    flatStatModPlan,
-    normalizeFlatCount,
+    bestGreaterModGain,
+    FLAT_STAT_KEYS,
+    FLAT_LABELS,
+    countPresentFlats,
+    countGoodFlats,
+    normalizeFlats,
+    normalizeFlatRolls,
+    countFlatRolls,
     resolveFlatAdjustment,
+    flatAdjustmentParts,
     substatOverflow,
     fmt,
     formatStage,
@@ -34,14 +41,14 @@
       })
     ),
     stage: 0,
-    flatCount: 0,
+    flats: normalizeFlats(),
+    flatRolls: normalizeFlatRolls(),
     stats: Object.fromEntries(STATS.map((stat) => [stat.key, ""])),
     plusThree: Object.fromEntries(STATS.map((stat) => [stat.key, []])),
     baseOrder: [],
     theme: "dark",
     view: "calculator",
     modGemMode: "any",
-    flatGemTarget: "auto",
   };
 
   const els = {
@@ -53,6 +60,7 @@
     levelControl: document.getElementById("level-control"),
     targetPerRoll: document.getElementById("target-per-roll"),
     flatControl: document.getElementById("flat-control"),
+    flatSummary: document.getElementById("flat-summary"),
     flatError: document.getElementById("flat-error"),
     flatNote: document.getElementById("flat-note"),
     enhanceControl: document.getElementById("enhance-control"),
@@ -62,10 +70,11 @@
     reachRows: document.getElementById("reach-rows"),
     reachNote: document.getElementById("reach-note"),
     modGemControl: document.getElementById("mod-gem-control"),
+    modGemLive: document.getElementById("mod-gem-live"),
     modPlan: document.getElementById("mod-plan"),
-    flatGemPlan: document.getElementById("flat-gem-plan"),
     benchGrid: document.getElementById("bench-grid"),
     rollTarget: document.getElementById("roll-target"),
+    rollValueLabel: document.getElementById("roll-value-label"),
     rollValue: document.getElementById("roll-value"),
     addRoll: document.getElementById("add-roll"),
     tallyCount: document.getElementById("tally-count"),
@@ -85,9 +94,18 @@
   let valueSignature = "";
   let targetInputProfileKey = "";
   let rowOrderSignature = null;
+  let flatSignature = null;
 
   function currentProfile() {
     return getProfile(state.level);
+  }
+
+  function presentFlatCount() {
+    return countPresentFlats(state.flats);
+  }
+
+  function totalRollCount() {
+    return countPlusThree(state.plusThree) + countFlatRolls(state.flatRolls);
   }
 
   function buildStatRows() {
@@ -152,18 +170,34 @@
     });
   }
 
-  function trimPlusThree() {
-    const max = Math.max(0, Math.floor((15 - state.stage) / 3));
-    let excess = countPlusThree(state.plusThree) - max;
+  // Enhancement rolls and flat rolls share one budget of nine rolls. Trimming
+  // removes normal rolls first, then flat rolls, in reverse entry order.
+  function trimRollsTo(max) {
+    let excess = totalRollCount() - max;
     while (excess > 0) {
+      let removed = false;
       for (let i = STATS.length - 1; i >= 0 && excess > 0; i -= 1) {
         const rolls = state.plusThree[STATS[i].key];
         if (rolls.length) {
           rolls.pop();
           excess -= 1;
+          removed = true;
         }
       }
+      for (let i = FLAT_STAT_KEYS.length - 1; i >= 0 && excess > 0; i -= 1) {
+        const key = FLAT_STAT_KEYS[i];
+        if (state.flatRolls[key] > 0) {
+          state.flatRolls[key] -= 1;
+          excess -= 1;
+          removed = true;
+        }
+      }
+      if (!removed) break;
     }
+  }
+
+  function trimRolls() {
+    trimRollsTo(Math.max(0, Math.floor((15 - state.stage) / 3)));
   }
 
   // Substats with a base value, in the order their base value was first set.
@@ -272,7 +306,7 @@
   }
 
   function addEnhancementRoll(key, value) {
-    if (!key || effectiveStage(state.stage, countPlusThree(state.plusThree)) >= 15) return;
+    if (!key || effectiveStage(state.stage, totalRollCount()) >= 15) return;
     const options = rollOptions(currentProfile(), key);
     const valid = options.some(function (v) {
       return String(v) === String(value);
@@ -280,11 +314,24 @@
     if (valid) state.plusThree[key].push(String(value));
   }
 
+  // A flat roll uses one enhancement step but adds no score.
+  function addFlatRoll(key) {
+    if (FLAT_STAT_KEYS.indexOf(key) === -1) return;
+    if (!state.flats[key].present) return;
+    if (effectiveStage(state.stage, totalRollCount()) >= 15) return;
+    state.flatRolls[key] += 1;
+  }
+
   function syncAddRollControls(profile, displayStage, score) {
     const keys = baseSubstats().map(function (stat) {
       return stat.key;
     });
-    const targetSig = profile.key + "|" + keys.join(",");
+    const flatKeys = profile.key === "epic85"
+      ? FLAT_STAT_KEYS.filter(function (key) {
+          return state.flats[key].present;
+        })
+      : [];
+    const targetSig = profile.key + "|" + keys.join(",") + "|" + flatKeys.join(",");
     if (targetSig !== targetSignature) {
       targetSignature = targetSig;
       els.rollTarget.innerHTML = keys
@@ -294,38 +341,51 @@
           });
           return '<option value="' + key + '">' + stat.label + stat.suffix + "</option>";
         })
+        .concat(
+          flatKeys.map(function (key) {
+            return '<option value="flat:' + key + '">' + FLAT_LABELS[key] + "</option>";
+          })
+        )
         .join("");
     }
-    const targetKey = els.rollTarget.value || keys[0] || "";
+    const fallback = flatKeys.length ? "flat:" + flatKeys[0] : "";
+    const targetKey = els.rollTarget.value || keys[0] || fallback;
     const targetExists = Array.prototype.some.call(els.rollTarget.options, function (option) {
       return option.value === targetKey;
     });
     els.rollTarget.value = targetExists ? targetKey : "";
 
+    const isFlat = String(targetKey).indexOf("flat:") === 0;
     const valueSig = profile.key + "|" + targetKey;
     if (valueSig !== valueSignature) {
       valueSignature = valueSig;
-      const options = rollOptions(profile, targetKey);
-      els.rollValue.innerHTML = options
-        .map(function (value) {
-          return '<option value="' + value + '">' + value + "</option>";
-        })
-        .join("");
-      els.rollValue.value = options.length ? String(options[0]) : "";
+      if (isFlat) {
+        els.rollValue.innerHTML = '<option value="flat">flat roll</option>';
+        els.rollValue.value = "flat";
+      } else {
+        const options = rollOptions(profile, targetKey);
+        els.rollValue.innerHTML = options
+          .map(function (value) {
+            return '<option value="' + value + '">' + value + "</option>";
+          })
+          .join("");
+        els.rollValue.value = options.length ? String(options[0]) : "";
+      }
+      els.rollValueLabel.textContent = isFlat ? "Flat roll" : "Roll value";
     }
 
     const full = displayStage >= 15;
     els.addRoll.disabled = full || !targetKey || !els.rollValue.value;
     els.addRoll.title = full ? "Gear is already at +15" : "";
-    els.tallyCount.textContent = String(countPlusThree(state.plusThree));
+    els.tallyCount.textContent = String(totalRollCount());
     els.tallyStage.textContent = formatStage(displayStage);
     els.tallyRolls.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
     els.tallyScore.textContent = fmt(score.total);
-    els.rollHint.textContent = keys.length === 0
-      ? "Enter the gear's base substat values in the grid below first."
+    els.rollHint.textContent = keys.length === 0 && flatKeys.length === 0
+      ? "Enter the gear's base substat values or mark a flat stat in the setup bar first."
       : full
       ? "This gear is at +15; no further enhancement rolls remain."
-      : "Pick a base substat and a roll value, then add the roll. The base value stays unchanged.";
+      : "Pick a base substat (or a present flat stat) and a roll, then add it. Base values stay unchanged.";
   }
 
   function renderRollLog() {
@@ -340,14 +400,38 @@
         });
       });
     });
+    FLAT_STAT_KEYS.forEach(function (key) {
+      const count = state.flatRolls[key];
+      for (let i = 0; i < count; i += 1) {
+        entries.push({
+          flat: true,
+          key: key,
+          index: i,
+          label: FLAT_LABELS[key],
+          good: state.flats[key].good,
+        });
+      }
+    });
     els.rollLog.innerHTML = entries.length
       ? entries
           .map(function (entry) {
+            const classes = "log-entry" +
+              (entry.flat ? " is-flat" : "") +
+              (entry.flat && entry.good ? " is-good" : "");
+            const tag = entry.flat
+              ? entry.good
+                ? '<span class="flat-good-tag">good</span>'
+                : '<span class="flat-bad-tag">flat</span>'
+              : "";
+            const value = entry.flat
+              ? '<span class="log-value">FLAT</span>'
+              : '<span class="log-value">+' + fmt(parseValue(entry.value)) + "</span>";
+            const role = entry.flat ? "remove-flat-roll" : "remove-log-roll";
             return (
-              '<span class="log-entry">' +
-              '<span class="log-stat">' + entry.label + "</span>" +
-              '<span class="log-value">+' + fmt(parseValue(entry.value)) + "</span>" +
-              '<button class="log-remove" type="button" data-role="remove-log-roll" data-key="' + entry.key +
+              '<span class="' + classes + '">' +
+              '<span class="log-stat">' + entry.label + " " + tag + "</span>" +
+              value +
+              '<button class="log-remove" type="button" data-role="' + role + '" data-key="' + entry.key +
               '" data-index="' + entry.index + '" aria-label="Remove ' + entry.label + " roll " + (entry.index + 1) +
               '" title="Remove this roll">×</button>' +
               "</span>"
@@ -355,6 +439,67 @@
           })
           .join("")
       : '<span class="log-empty">No enhancement rolls added yet.</span>';
+  }
+
+  // Each flat (ATK / HP / DEF) is toggled individually; at most one can be
+  // good. The good flat lowers the Bench by one target per roll on it, while
+  // bad flats use the max-roll rule. Flat rolls share the nine-roll budget
+  // with normal +3 rolls but add no score.
+  function renderFlatControls(profile) {
+    const flatAllowed = profile.key === "epic85";
+    const signature = profile.key + "|" + FLAT_STAT_KEYS.map(function (key) {
+      const flat = state.flats[key];
+      return key + ":" + Number(flat.present) + Number(flat.good) + ":" + state.flatRolls[key];
+    }).join("|");
+    if (signature === flatSignature) return;
+    flatSignature = signature;
+
+    els.flatControl.innerHTML = FLAT_STAT_KEYS.map(function (key) {
+      const flat = state.flats[key];
+      const label = FLAT_LABELS[key];
+      const chips = [];
+      for (let i = 0; i < state.flatRolls[key]; i += 1) {
+        chips.push(
+          '<span class="flat-roll-chip' + (flat.good ? " is-good" : "") + '">' +
+          (flat.good ? "good" : "flat") +
+          '<button type="button" data-role="remove-flat-roll" data-key="' + key + '" data-index="' + i + '"' +
+          (flatAllowed ? "" : " disabled") +
+          ' aria-label="Remove ' + label + " roll " + (i + 1) + '" title="Remove this roll">×</button>' +
+          "</span>"
+        );
+      }
+      const presentTitle = flatAllowed ? "" : ' title="Flat stats only apply to Lv 85 gear"';
+      const goodDisabled = !flatAllowed || !flat.present;
+      const goodTitle = !flatAllowed
+        ? "Flat stats only apply to Lv 85 gear"
+        : flat.present
+        ? "Rolls landing here are fine"
+        : "Mark this flat as present first";
+      return (
+        '<div class="flat-row" data-flat-key="' + key + '">' +
+        '<button class="flat-toggle' + (flat.present ? " is-active" : "") + '" type="button" data-role="flat-present"' +
+        ' data-key="' + key + '" aria-pressed="' + String(flat.present) + '"' +
+        (flatAllowed ? "" : " disabled") + presentTitle + ">" + label + "</button>" +
+        '<button class="flat-toggle good' + (flat.good ? " is-active" : "") + '" type="button" data-role="flat-good"' +
+        ' data-key="' + key + '" aria-pressed="' + String(flat.good) + '"' +
+        (goodDisabled ? " disabled" : "") + ' title="' + goodTitle + '">Good</button>' +
+        '<span class="flat-rolls">' +
+        (chips.length ? chips.join("") : '<span class="flat-roll-count">base only</span>') +
+        "</span></div>"
+      );
+    }).join("");
+
+    const total = flatAllowed ? presentFlatCount() : 0;
+    const good = flatAllowed ? countGoodFlats(state.flats) : 0;
+    els.flatSummary.innerHTML = total
+      ? total + " flat" + (total === 1 ? "" : "s") +
+        (good ? ' · <span class="good">' + good + " good</span>" : " · none good")
+      : "";
+  }
+
+  function removeFlatRoll(key) {
+    if (FLAT_STAT_KEYS.indexOf(key) === -1) return;
+    if (state.flatRolls[key] > 0) state.flatRolls[key] -= 1;
   }
 
   function renderChips(profile) {
@@ -445,9 +590,9 @@
 
   function formulaFor(level) {
     if (level === 88) {
-      return "= (ATK% + HP% + DEF% + EFF% + ER%) × 10/9 + SPD × 2 + CC% × 10/6 + CD% × 10/8";
+      return "= (ATK% + HP% + DEF% + EFF% + ER%) × 10/9 + SPD × 2 + CC% × 5/3 + CD% × 5/4";
     }
-    return "= ATK% + HP% + DEF% + EFF% + ER% + SPD × 2 + CC% × 1.6 + CD% × 8/7";
+    return "= ATK% + HP% + DEF% + EFF% + ER% + SPD × 2 + CC% × 8/5 + CD% × 8/7";
   }
 
   function resultLabel(row) {
@@ -465,33 +610,29 @@
     }
   }
 
-  function renderReach(rows, profile, stage, flatAdjustment) {
+  function renderReach(rows, profile, stage, detail) {
+    function benchTitle(row) {
+      const base = row.rolls + " rolls × " + fmt(detail.target);
+      if (!detail.parts.length) return base + " = " + fmt(row.benchmark) + " Bench";
+      let text = base + " = " + fmt(row.rolls * detail.target);
+      detail.parts.forEach(function (part) {
+        text += "\n− " + fmt(part.points) + " " + part.label;
+      });
+      return text + "\n= " + fmt(row.benchmark) + " Bench";
+    }
+
     els.reachRows.innerHTML = rows
       .map(function (row) {
         const isCurrent = row.stage === stage;
-        const hasGem = row.gemPoints > 0;
-        const raw = row.rawBestCase == null ? "—" : fmt(row.rawBestCase);
         const best = row.bestCase == null ? "—" : fmt(row.bestCase);
         const classes = [isCurrent ? "is-current" : "", row.state === "past" ? "is-past" : ""].filter(Boolean).join(" ");
-        let title = row.remaining > 0 ? row.remaining + " remaining roll(s)" : "no remaining rolls";
-        if (row.bestCase != null) {
-          title = "Raw " + raw + (hasGem ? " + gem " + fmt(row.gemPoints) + " = " + best : "") + " · " + title;
-        }
-        const bestCell =
-          '<span class="best-stack">' +
-          '<span class="best-main">' + raw + "</span>" +
-          (hasGem
-            ? '<span class="best-gem">+' + fmt(row.gemPoints) + " gem → " + best + "</span>"
-            : "") +
-          "</span>";
+        const title = row.remaining > 0 ? row.remaining + " remaining roll(s)" : "no remaining rolls";
         return (
           '<tr class="' + classes + '" data-stage="' + row.stage + '">' +
           "<td>" + formatStage(row.stage) + (isCurrent ? '<span class="now-tag">current</span>' : "") + "</td>" +
           "<td>" + row.rolls + "</td>" +
-          '<td title="' + (flatAdjustment > 0
-            ? "Target " + fmt(row.benchmark + flatAdjustment) + " − " + fmt(flatAdjustment) + " flat adjustment"
-            : "") + '">' + fmt(row.benchmark) + "</td>" +
-          '<td title="' + title + '">' + bestCell + "</td>" +
+          '<td title="' + benchTitle(row) + '">' + fmt(row.benchmark) + "</td>" +
+          '<td title="' + title + '">' + best + "</td>" +
           "<td>" + resultLabel(row) + "</td>" +
           "</tr>"
         );
@@ -508,110 +649,107 @@
         profile.maxRollPoints +
         " pts per remaining roll (" +
         remaining +
-        " to +15).";
-      if (state.flatCount === 0) {
-        note += " Raw is above the gem line; a stage is reachable when the gem-inclusive best-case meets its benchmark.";
-      }
+        " to +15). A stage is reachable when its best-case meets its benchmark.";
     } else {
       note = "This gear is at +15; no further upgrades remain.";
     }
-    if (flatAdjustment > 0) {
-      note += " The flat stat adjustment of " + fmt(flatAdjustment) +
+    if (detail.adjustment > 0) {
+      note += " The flat stat adjustment of " + fmt(detail.adjustment) +
         " pts lowers every Bench value; the gear score is unchanged.";
     }
     els.reachNote.textContent = note;
+  }
 
-    const gemRow = rows
-      .slice()
-      .reverse()
-      .find(function (row) {
-        return row.gemPoints > 0;
-      });
-    if (gemRow) {
-      const modeText = gemRow.gemMode === "same" ? "Same stat" : "Any stat";
+  // Live mod-gem calculation for the gear's current enhancement stage. This
+  // tab owns the projection; reachability on the Calculator tab stays raw.
+  function renderModGemTab(profile, score, hasStats, stage, target, flatAdjustment) {
+    const remaining = totalRolls(profile) - rollsAt(profile, stage);
+    const flatCount = presentFlatCount();
+    const usable = profile.level === 85 && state.modGemMode !== "off" && (hasStats || flatCount > 0);
+    const gem = usable
+      ? bestGreaterModGain(
+          state.modGemMode,
+          profile,
+          state.stats,
+          state.plusThree,
+          remaining,
+          state.flats,
+          state.flatRolls,
+          target
+        )
+      : null;
+
+    const eligible = [];
+    STATS.forEach(function (stat) {
+      const rolls = state.plusThree[stat.key] || [];
+      if (parseValue(state.stats[stat.key]) > 0 && rolls.length === 0) {
+        eligible.push(stat.label + stat.suffix + " " + fmt(parseValue(state.stats[stat.key])));
+      }
+    });
+    FLAT_STAT_KEYS.forEach(function (key) {
+      const flat = state.flats[key];
+      if (flat && flat.present && state.flatRolls[key] === 0) {
+        eligible.push(FLAT_LABELS[key] + " (base roll only)");
+      }
+    });
+
+    let reason = null;
+    if (profile.level !== 85) reason = "Mod gems apply to Lv 85 gear only.";
+    else if (state.modGemMode === "off") reason = "Gem is Off — choose Same stat or Any stat to project a conversion.";
+    else if (!hasStats && flatCount === 0) reason = "Enter a substat or mark a flat stat first.";
+    else if (!gem) reason = "No eligible base roll can be modded for a gain at this stage.";
+
+    let live =
+      '<div class="modgem-live-head">Live at ' + formatStage(stage) + "</div>" +
+      '<div class="modgem-live-row">' +
+      "<span>Gear score <strong>" + fmt(score.total) + "</strong></span>" +
+      "<span>Remaining rolls <strong>" + remaining + "</strong></span>" +
+      "<span>Eligible sources <strong>" + (eligible.length ? eligible.join(", ") : "none") + "</strong></span>" +
+      "</div>";
+    if (gem && gem.score) {
+      live +=
+        '<div class="modgem-live-row">' +
+        "<span>Gem points <strong>+" + fmt(gem.points) + "</strong></span>" +
+        "<span>Projected with gem <strong>" + fmt(score.total + gem.points) + "</strong></span>" +
+        "</div>";
+    }
+    if (gem && gem.flat) {
+      const bench = rollsAt(profile, stage) * target - flatAdjustment;
+      live +=
+        '<div class="modgem-live-row">' +
+        "<span>Score points <strong>+0.00</strong></span>" +
+        "<span>Bench <strong>" + fmt(bench) + "</strong> → <strong>" +
+        fmt(bench - gem.flat.benchReduction) + "</strong> after mod</span>" +
+        "</div>";
+    }
+    if (!gem || (!gem.score && !gem.flat)) {
+      live += '<div class="modgem-live-empty">' + reason + "</div>";
+    }
+    els.modGemLive.innerHTML = live;
+
+    if (gem) {
+      const modeText = state.modGemMode === "same" ? "Same stat" : "Any stat";
+      const gain = gem.flat && !gem.score
+        ? "−" + fmt(gem.flat.benchReduction) + " Bench"
+        : "+" + fmt(gem.points) + " pts";
       els.modPlan.innerHTML =
         '<div class="mod-plan-head"><strong>Greater mod gem · ' + modeText +
         '</strong><span>1 base roll kept</span></div>' +
         '<div class="mod-plan-flow">' +
         '<span class="mod-plan-label">FROM</span>' +
-        '<span class="mod-plan-stat">' + gemRow.gemSourceLabel + "</span>" +
-        '<span class="mod-plan-value">' + fmt(gemRow.gemSourceValue) + "</span>" +
+        '<span class="mod-plan-stat">' + gem.sourceLabel + "</span>" +
+        '<span class="mod-plan-value">' + fmt(gem.sourceValue) + "</span>" +
         '<span class="mod-plan-arrow">→</span>' +
         '<span class="mod-plan-label">TO</span>' +
-        '<span class="mod-plan-stat">' + gemRow.gemTargetLabel + "</span>" +
-        '<span class="mod-plan-value">' + fmt(gemRow.gemTargetValue) + "</span>" +
-        '<span class="mod-plan-gain">+' + fmt(gemRow.gemPoints) + " pts</span>" +
+        '<span class="mod-plan-stat">' + gem.targetLabel + "</span>" +
+        '<span class="mod-plan-value">' + fmt(gem.targetValue) + "</span>" +
+        '<span class="mod-plan-gain">' + gain + "</span>" +
         "</div>";
     } else {
-      let reason;
-      if (profile.level !== 85) reason = "Lv 85 gear only";
-      else if (state.flatCount > 0) reason = "Flat stats present — mod gem disabled";
-      else if (state.modGemMode === "off") reason = "Gem disabled (Off)";
-      else if (rows[0] && rows[0].state === "empty") reason = "Enter substats to see a mod plan";
-      else reason = "No eligible substat at 1 base roll or no valid target";
       els.modPlan.innerHTML =
         '<div class="mod-plan-head"><strong>Greater mod gem</strong></div>' +
         '<div class="mod-plan-empty">' + reason + "</div>";
     }
-  }
-
-  function renderFlatGemPlan(plan) {
-    els.flatGemPlan.hidden = !plan;
-    if (!plan) {
-      els.flatGemPlan.innerHTML = "";
-      return;
-    }
-
-    const head =
-      '<div class="mod-plan-head"><strong>Flat-stat mod · +15</strong>' +
-      "<span>" + plan.flatCount + " flat stat" + (plan.flatCount === 1 ? "" : "s") + "</span></div>" +
-      '<div class="flat-gem-meta">Target <strong>' + fmt(plan.target) + "</strong> (" +
-      plan.targetRolls + " × " + fmt(plan.targetPerRoll) + ") · Current <strong>" +
-      fmt(plan.score) + "</strong> · Need <strong>+" + fmt(plan.deficit) + "</strong></div>";
-
-    if (plan.status === "met") {
-      els.flatGemPlan.innerHTML =
-        head + '<div class="mod-plan-empty">Already meets the flat-stat target — no gem needed.</div>';
-      return;
-    }
-    if (plan.status === "no-target") {
-      els.flatGemPlan.innerHTML =
-        head +
-        '<div class="mod-plan-empty">No eligible stat to mod into (stats already on the gear and Crit Chance are excluded).</div>';
-      return;
-    }
-
-    const options =
-      ['<option value="auto"' + (state.flatGemTarget === "auto" ? " selected" : "") + ">Auto (best gain)</option>"].concat(
-        plan.candidates.map(function (candidate) {
-          return (
-            '<option value="' + candidate.key + '"' +
-            (state.flatGemTarget === candidate.key ? " selected" : "") +
-            ">" + candidate.label + "</option>"
-          );
-        })
-      ).join("");
-
-    let note = "Greater " + plan.rangeMin + "–" + plan.rangeMax + " base roll · ";
-    note += plan.achievable ? "within gem range" : "above Greater max — not achievable";
-    if (plan.belowMin) note += " · below the Greater minimum; the gem will overshoot";
-    const noteClass = plan.achievable ? "flat-gem-note" : "flat-gem-note is-bad";
-
-    els.flatGemPlan.innerHTML =
-      head +
-      '<label class="flat-gem-select">Target stat <select data-role="flat-gem-target" aria-label="Flat-stat mod target substat">' +
-      options +
-      "</select></label>" +
-      '<div class="mod-plan-flow">' +
-      '<span class="mod-plan-label">MOD 1 FLAT</span>' +
-      '<span class="mod-plan-stat">' + plan.sourceLabel + "</span>" +
-      '<span class="mod-plan-arrow">→</span>' +
-      '<span class="mod-plan-label">TO</span>' +
-      '<span class="mod-plan-stat">' + plan.targetLabel + "</span>" +
-      '<span class="mod-plan-value">≥ ' + fmt(plan.displayValue) + "</span>" +
-      '<span class="mod-plan-gain">+' + fmt(plan.points) + " pts</span>" +
-      "</div>" +
-      '<div class="' + noteClass + '">' + note + "</div>";
   }
 
   function renderBenchmarks(profile, stage) {
@@ -649,39 +787,32 @@
 
     syncStatRowOrder();
     renderChips(profile);
+    renderFlatControls(profile);
     const effective = effectiveStats(state.stats, state.plusThree);
     const target = state.perRoll[profile.key];
     const score = computeScore(profile, effective);
-    const flatAdjustment = resolveFlatAdjustment(profile, state.flatCount, target);
+    const flatCount = presentFlatCount();
+    const flatParts = flatAdjustmentParts(profile, state.flats, state.flatRolls, target);
+    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, target, state.flatRolls);
     const hasStats = score.rows.some((row) => row.value > 0);
-    const displayStage = effectiveStage(state.stage, countPlusThree(state.plusThree));
+    const displayStage = effectiveStage(state.stage, totalRollCount());
     const currentRolls = rollsAt(profile, displayStage);
     const finalRolls = totalRolls(profile);
 
     setSelected(els.levelControl, "level", state.level, false);
 
     const flatAllowed = profile.key === "epic85";
-    setSelected(els.flatControl, "flat", state.flatCount, false);
-    els.flatControl.querySelectorAll("button").forEach((btn) => {
-      btn.disabled = !flatAllowed;
-      btn.title = flatAllowed ? "" : "Flat stats only apply to Lv 85 gear";
-    });
-
-    const overflow = flatAllowed ? substatOverflow(state.flatCount, state.stats) : null;
+    const overflow = flatAllowed ? substatOverflow(flatCount, state.stats) : null;
     els.flatError.hidden = !overflow;
     els.flatError.textContent = overflow
       ? "Too many substats: " + overflow.flats + " flat + " + overflow.base +
         " base = " + overflow.total + " (max " + overflow.max + "). Check the flat count or base values."
       : "";
 
-    const modDisabled = profile.level !== 85 || state.flatCount > 0;
+    const modDisabled = profile.level !== 85;
     els.modGemControl.querySelectorAll("button").forEach((btn) => {
       btn.disabled = modDisabled;
-      btn.title = profile.level !== 85
-        ? "Mod gems only apply to Lv 85 gear"
-        : state.flatCount > 0
-        ? "Mod gem is disabled when the gear has flat stats"
-        : "";
+      btn.title = modDisabled ? "Mod gems only apply to Lv 85 gear" : "";
     });
     setSelected(els.modGemControl, "modGem", state.modGemMode, true);
 
@@ -734,11 +865,9 @@
     els.flatNote.textContent = flatAdjustment > 0
       ? "Flat stats do not change this score; they lower every Bench value by " +
         fmt(flatAdjustment) + " (" +
-        (state.flatCount === 1
-          ? "1 flat = " + fmt(flatAdjustment) + " pts max roll"
-          : "first flat " + fmt(profile.maxRollPoints) + " + " + (state.flatCount - 1) +
-            " × " + fmt(target) + " target/roll") +
-        ")."
+        flatParts.map(function (part) {
+          return part.label + " = " + fmt(part.points);
+        }).join("; ") + ")."
       : "";
 
     syncAddRollControls(profile, displayStage, score);
@@ -748,34 +877,17 @@
       displayStage,
       score.total,
       hasStats,
-      {
-        mode: state.modGemMode,
-        stats: state.stats,
-        plusThree: state.plusThree,
-      },
       target,
-      state.flatCount
+      flatCount,
+      state.flatRolls
     );
-    renderReach(reachRows, profile, displayStage, flatAdjustment);
+    renderReach(reachRows, profile, displayStage, {
+      target: target,
+      parts: flatParts,
+      adjustment: flatAdjustment,
+    });
 
-    // Flat-stat mods only make sense for a +15 gear that already meets the
-    // old (flat-reduced) Bench. BuildReachability returns STAGES in order, so
-    // the last row is always +15.
-    const finalRow = reachRows[reachRows.length - 1];
-    renderFlatGemPlan(
-      finalRow && finalRow.state === "met"
-        ? flatStatModPlan(
-            profile,
-            displayStage,
-            score.total,
-            state.flatCount,
-            state.stats,
-            state.plusThree,
-            target,
-            state.flatGemTarget
-          )
-        : null
-    );
+    renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment);
     buildBenchmarkCards();
     renderBenchmarks(profile, displayStage);
   }
@@ -803,7 +915,12 @@
       level: state.level,
       perRoll: Object.assign({}, state.perRoll),
       stage: state.stage,
-      flatCount: state.flatCount,
+      flats: Object.fromEntries(
+        FLAT_STAT_KEYS.map(function (key) {
+          return [key, Object.assign({}, state.flats[key])];
+        })
+      ),
+      flatRolls: Object.assign({}, state.flatRolls),
       stats: Object.assign({}, state.stats),
       baseOrder: state.baseOrder.slice(),
       plusThree: Object.fromEntries(
@@ -814,7 +931,6 @@
       theme: state.theme,
       view: state.view,
       modGemMode: state.modGemMode,
-      flatGemTarget: state.flatGemTarget,
     };
     try {
       const api = window.pywebview && window.pywebview.api;
@@ -848,7 +964,10 @@
     }
     const st = Number(saved.stage);
     if (STAGES.includes(st)) state.stage = st;
-    state.flatCount = normalizeFlatCount(saved.flatCount);
+    // Older saves only stored a flat count; migrate it to absent/present
+    // flats with no "good" markers so their behavior is unchanged.
+    state.flats = normalizeFlats(saved.flats, saved.flatCount);
+    state.flatRolls = normalizeFlatRolls(saved.flatRolls);
     if (saved.stats && typeof saved.stats === "object") {
       STATS.forEach(function (stat) {
         const value = saved.stats[stat.key];
@@ -868,14 +987,11 @@
           state.plusThree[stat.key] = [entry.roll == null ? "" : String(entry.roll)];
         }
       });
-      trimPlusThree();
     }
+    trimRolls();
     if (saved.theme === "dark" || saved.theme === "light") state.theme = saved.theme;
-    if (["calculator", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
+    if (["calculator", "modgem", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
     if (["off", "same", "any"].indexOf(saved.modGemMode) !== -1) state.modGemMode = saved.modGemMode;
-    if (saved.flatGemTarget === "auto" || STATS.some(function (stat) { return stat.key === saved.flatGemTarget; })) {
-      state.flatGemTarget = saved.flatGemTarget;
-    }
     syncInputs();
   }
 
@@ -934,14 +1050,6 @@
     scheduleSave();
   });
 
-  els.flatGemPlan.addEventListener("change", function (event) {
-    const select = event.target.closest('select[data-role="flat-gem-target"]');
-    if (!select) return;
-    state.flatGemTarget = select.value;
-    render();
-    scheduleSave();
-  });
-
   els.levelControl.addEventListener("click", function (event) {
     const btn = event.target.closest("button[data-level]");
     if (!btn || btn.disabled) return;
@@ -951,11 +1059,40 @@
   });
 
   els.flatControl.addEventListener("click", function (event) {
-    const btn = event.target.closest("button[data-flat]");
-    if (!btn || btn.disabled) return;
-    state.flatCount = normalizeFlatCount(btn.dataset.flat);
-    render();
-    scheduleSave();
+    const present = event.target.closest('button[data-role="flat-present"]');
+    if (present && !present.disabled) {
+      const key = present.dataset.key;
+      if (FLAT_STAT_KEYS.indexOf(key) !== -1) {
+        state.flats[key].present = !state.flats[key].present;
+        if (!state.flats[key].present) {
+          state.flats[key].good = false;
+          state.flatRolls[key] = 0;
+        }
+        render();
+        scheduleSave();
+      }
+      return;
+    }
+    const good = event.target.closest('button[data-role="flat-good"]');
+    if (good && !good.disabled) {
+      const key = good.dataset.key;
+      if (FLAT_STAT_KEYS.indexOf(key) !== -1 && state.flats[key].present) {
+        const next = !state.flats[key].good;
+        // Only one flat can be good: marking another moves the marker.
+        FLAT_STAT_KEYS.forEach(function (other) {
+          state.flats[other].good = other === key ? next : false;
+        });
+        render();
+        scheduleSave();
+      }
+      return;
+    }
+    const remove = event.target.closest('button[data-role="remove-flat-roll"]');
+    if (remove && !remove.disabled) {
+      removeFlatRoll(remove.dataset.key);
+      render();
+      scheduleSave();
+    }
   });
 
   els.targetPerRoll.addEventListener("input", function (event) {
@@ -977,18 +1114,9 @@
     const btn = event.target.closest("button[data-stage]");
     if (!btn || btn.disabled) return;
     const desired = Number(btn.dataset.stage);
-    trimPlusThree();
-    let excess = countPlusThree(state.plusThree) - Math.floor(desired / 3);
-    while (excess > 0) {
-      for (let i = STATS.length - 1; i >= 0 && excess > 0; i -= 1) {
-        const rolls = state.plusThree[STATS[i].key];
-        if (rolls.length) {
-          rolls.pop();
-          excess -= 1;
-        }
-      }
-    }
-    state.stage = Math.max(0, desired - 3 * countPlusThree(state.plusThree));
+    trimRolls();
+    trimRollsTo(Math.floor(desired / 3));
+    state.stage = Math.max(0, desired - 3 * totalRollCount());
     render();
     scheduleSave();
   });
@@ -1045,18 +1173,31 @@
   });
 
   els.addRoll.addEventListener("click", function () {
-    addEnhancementRoll(els.rollTarget.value, els.rollValue.value);
+    const target = els.rollTarget.value;
+    if (String(target).indexOf("flat:") === 0) {
+      addFlatRoll(target.slice(5));
+    } else {
+      addEnhancementRoll(target, els.rollValue.value);
+    }
     render();
     scheduleSave();
   });
 
   els.rollLog.addEventListener("click", function (event) {
     const remove = event.target.closest('button[data-role="remove-log-roll"]');
-    if (!remove) return;
-    const rolls = state.plusThree[remove.dataset.key];
-    const index = Number(remove.dataset.index);
-    if (rolls && index >= 0 && index < rolls.length) {
-      rolls.splice(index, 1);
+    if (remove) {
+      const rolls = state.plusThree[remove.dataset.key];
+      const index = Number(remove.dataset.index);
+      if (rolls && index >= 0 && index < rolls.length) {
+        rolls.splice(index, 1);
+        render();
+        scheduleSave();
+      }
+      return;
+    }
+    const flat = event.target.closest('button[data-role="remove-flat-roll"]');
+    if (flat) {
+      removeFlatRoll(flat.dataset.key);
       render();
       scheduleSave();
     }
@@ -1082,7 +1223,8 @@
       state.plusThree[stat.key] = [];
     });
     state.baseOrder = [];
-    state.flatCount = 0;
+    state.flats = normalizeFlats();
+    state.flatRolls = normalizeFlatRolls();
     syncInputs();
     render();
     scheduleSave();

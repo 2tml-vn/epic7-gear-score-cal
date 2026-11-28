@@ -12,6 +12,10 @@
   const MAX_BASE_SUBSTATS = 4;
   const MAX_FLAT_STATS = 3;
 
+  // Only ATK / HP / DEF have flat variants, and each can appear at most once.
+  const FLAT_STAT_KEYS = Object.freeze(["atk", "hp", "def"]);
+  const FLAT_LABELS = Object.freeze({ atk: "Flat ATK", hp: "Flat HP", def: "Flat DEF" });
+
   const STATS = [
     { key: "atk", label: "ATK", suffix: "%", kind: "pct" },
     { key: "hp", label: "HP", suffix: "%", kind: "pct" },
@@ -44,22 +48,25 @@
     }),
   });
 
-  // Greater substat modification gem, base-roll values for gear item level 88 or lower.
-  // Crit Chance is deliberately absent: its mod value is 1 lower than a normal roll.
+  // Greater substat modification gem, base-roll values for gear item level 88
+  // or lower. Crit Chance's mod value is one lower than a normal roll.
   const GREATER_MOD_MAX = Object.freeze({
     pct: 8,
     spd: 4,
+    cc: 4,
     cd: 7,
   });
 
   // Full Greater gem base-roll ranges ("88 or lower"), from the reference table.
-  // Crit Chance is deliberately absent for the same reason as above.
   const GREATER_MOD_RANGE = Object.freeze({
     pct: Object.freeze({ min: 4, max: 8 }),
     spd: Object.freeze({ min: 2, max: 4 }),
+    cc: Object.freeze({ min: 2, max: 4 }),
     cd: Object.freeze({ min: 4, max: 7 }),
   });
 
+  // Scoring weights are written as exact fractions; calculations keep full
+  // precision and only the display layer rounds.
   const L85_WEIGHTS = Object.freeze({
     atk: 1,
     hp: 1,
@@ -67,7 +74,7 @@
     eff: 1,
     er: 1,
     spd: 2,
-    cc: 1.6,
+    cc: 8 / 5,
     cd: 8 / 7,
   });
 
@@ -78,8 +85,8 @@
     eff: 10 / 9,
     er: 10 / 9,
     spd: 2,
-    cc: 10 / 6,
-    cd: 10 / 8,
+    cc: 5 / 3,
+    cd: 5 / 4,
   });
 
   const PROFILES = Object.freeze({
@@ -199,17 +206,106 @@
     return Math.max(0, Math.min(MAX_FLAT_STATS, n));
   }
 
+  // Per-stat flat state: { atk: { present, good }, hp: {...}, def: {...} }.
+  // "good" is only meaningful when the flat is present, and at most one flat
+  // can be good. A good flat lowers the Bench by one target per roll on it
+  // (its base roll plus each added roll); bad flats use the max-roll rule.
+  function countPresentFlats(flats) {
+    return FLAT_STAT_KEYS.filter(function (key) {
+      return Boolean(flats && flats[key] && flats[key].present);
+    }).length;
+  }
+
+  function countGoodFlats(flats) {
+    return FLAT_STAT_KEYS.filter(function (key) {
+      return Boolean(flats && flats[key] && flats[key].present && flats[key].good);
+    }).length;
+  }
+
+  function countBadFlats(flats) {
+    return countPresentFlats(flats) - countGoodFlats(flats);
+  }
+
+  // At most one flat can be marked good; the first in ATK / HP / DEF order wins.
+  function goodFlatKey(flats) {
+    return FLAT_STAT_KEYS.find(function (key) {
+      return Boolean(flats && flats[key] && flats[key].present && flats[key].good);
+    }) || null;
+  }
+
+  function normalizeFlats(flats, legacyFlatCount) {
+    const out = {};
+    FLAT_STAT_KEYS.forEach(function (key) {
+      out[key] = { present: false, good: false };
+    });
+    if (flats && typeof flats === "object") {
+      let keptGood = false;
+      FLAT_STAT_KEYS.forEach(function (key) {
+        const entry = flats[key] || {};
+        const present = Boolean(entry.present);
+        const good = present && Boolean(entry.good) && !keptGood;
+        out[key] = { present: present, good: good };
+        if (good) keptGood = true;
+      });
+    } else {
+      const count = normalizeFlatCount(legacyFlatCount);
+      FLAT_STAT_KEYS.slice(0, count).forEach(function (key) {
+        out[key] = { present: true, good: false };
+      });
+    }
+    return out;
+  }
+
+  // A roll that lands on a flat is worth no score, so only its count matters.
+  function normalizeFlatRolls(flatRolls) {
+    const out = {};
+    FLAT_STAT_KEYS.forEach(function (key) {
+      const n = Math.floor(Number(flatRolls && flatRolls[key]));
+      out[key] = Number.isFinite(n) && n > 0 ? n : 0;
+    });
+    return out;
+  }
+
+  function countFlatRolls(flatRolls) {
+    const counts = normalizeFlatRolls(flatRolls);
+    return FLAT_STAT_KEYS.reduce(function (sum, key) {
+      return sum + counts[key];
+    }, 0);
+  }
+
   // Flat ATK / HP / DEF only exist on Lv 85 Epic in this app. Their numeric
   // value is irrelevant; what matters is how many are on the gear. Flat stats
   // never change the gear score — they only lower the Bench values, because
   // those rolls cannot contribute a scoring stat.
-  function resolveFlatAdjustment(profile, flatCount, perRoll) {
+  //
+  // Every roll on a flat costs one Target / roll: its base roll plus each
+  // added roll, whether the flat is marked good or bad. There is no separate
+  // max-roll (8-point) cost.
+  function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls) {
     if (!profile || profile.level !== 85) return 0;
-    const n = normalizeFlatCount(flatCount);
-    if (!n) return 0;
-    // The first flat costs one Lv 85 max roll; each additional flat costs one
-    // user-adjustable target per roll.
-    return profile.maxRollPoints + (n - 1) * resolvePerRoll(profile, perRoll);
+    const present = normalizeFlatCount(flatCount);
+    const added = countFlatRolls(flatRolls);
+    return (present + added) * resolvePerRoll(profile, perRoll);
+  }
+
+  // Per-flat components for the Bench hover breakdown, in ATK / HP / DEF order.
+  function flatAdjustmentParts(profile, flats, flatRolls, perRoll) {
+    if (!profile || profile.level !== 85) return [];
+    const target = resolvePerRoll(profile, perRoll);
+    return FLAT_STAT_KEYS.filter(function (key) {
+      return Boolean(flats && flats[key] && flats[key].present);
+    }).map(function (key) {
+      const n = Number(flatRolls && flatRolls[key]);
+      const added = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+      return {
+        key: key,
+        label: FLAT_LABELS[key] + " " + (added
+          ? "base roll + " + added + " added " + (added === 1 ? "roll" : "rolls")
+          : "base roll"),
+        added: added,
+        points: (1 + added) * target,
+      };
+    });
   }
 
   // Display-only validation: every flat stat and every base-valued percentage
@@ -240,148 +336,138 @@
     });
   }
 
-  // A Greater gem can only be used on a substat that still has its single base
-  // roll. Roll counts come from the +3 rolls already added to each substat, so
-  // a base roll that has received a roll is no longer a candidate. Remaining
-  // rolls in the projection are placed on the other existing substats so the
-  // chosen source stays at one base roll.
-  function bestGreaterModGain(mode, profile, stats, plusThree, remainingRolls) {
+  // One Greater gem per gear. Every substat on the gear — percentage or flat —
+  // can be the source as long as only its base roll is there; an added roll of
+  // any kind disqualifies it. Targets are empty stats (Crit Chance included)
+  // plus flat ATK / HP / DEF that are not already on the gear. A flat target
+  // scores zero points but adds a flat, lowering the Bench by one Target/roll.
+  // All arithmetic is kept at full precision.
+  function bestGreaterModGain(mode, profile, stats, plusThree, remainingRolls, flats, flatRolls, perRoll) {
     if (!profile || profile.level !== 85 || !mode || mode === "off") return null;
     const values = stats || {};
     const added = plusThree || {};
+    const flatValues = flats || {};
+    const flatAdded = flatRolls || {};
+    const perRollTarget = resolvePerRoll(profile, perRoll);
 
-    const existing = STATS.filter(function (stat) {
-      return parseValue(values[stat.key]) > 0;
-    });
-    if (!existing.length) return null;
-
-    const eligible = existing.filter(function (stat) {
+    const sources = [];
+    STATS.forEach(function (stat) {
+      const base = parseValue(values[stat.key]);
+      if (base <= 0) return;
       const rolls = Array.isArray(added[stat.key]) ? added[stat.key] : [];
-      return rolls.length === 0;
+      if (rolls.length) return;
+      sources.push({
+        key: stat.key,
+        kind: stat.kind,
+        label: stat.label + stat.suffix,
+        value: base,
+        points: base * profile.weights[stat.key],
+        isFlat: false,
+      });
     });
-    if (!eligible.length) return null;
+    FLAT_STAT_KEYS.forEach(function (key) {
+      const flat = flatValues[key];
+      if (!flat || !flat.present) return;
+      const rolls = Number(flatAdded[key]);
+      if (Number.isFinite(rolls) && rolls > 0) return;
+      sources.push({
+        key: key,
+        kind: "flat",
+        label: FLAT_LABELS[key],
+        value: 0,
+        points: 0,
+        isFlat: true,
+      });
+    });
+    if (!sources.length) return null;
 
-    // The gem source has to stay at 1 roll, so every remaining roll needs a
-    // different existing substat to land on.
-    if (Number(remainingRolls) > 0 && existing.length < 2) return null;
+    // Every remaining roll needs somewhere to land other than the source, so
+    // both percentage stats and flats count as existing destinations.
+    const existingCount =
+      STATS.filter(function (stat) { return parseValue(values[stat.key]) > 0; }).length +
+      FLAT_STAT_KEYS.filter(function (key) {
+        return Boolean(flatValues[key] && flatValues[key].present);
+      }).length;
+    if (Number(remainingRolls) > 0 && existingCount < 2) return null;
 
-    // Targets must not already be on the gear (same stat is always allowed).
     const emptyStats = STATS.filter(function (stat) {
-      return stat.key !== "cc" && parseValue(values[stat.key]) === 0;
+      return parseValue(values[stat.key]) === 0;
+    });
+    const emptyFlats = FLAT_STAT_KEYS.filter(function (key) {
+      return !(flatValues[key] && flatValues[key].present);
     });
 
-    let best = null;
-    eligible.forEach(function (source) {
-      const base = parseValue(values[source.key]);
-      const sourcePoints = base * profile.weights[source.key];
-      const targets = mode === "any" ? [source].concat(emptyStats) : [source];
-
+    let bestScore = null;
+    sources.forEach(function (source) {
+      const targets = mode === "any"
+        ? [source].concat(emptyStats.filter(function (stat) { return stat.key !== source.key; }))
+        : [source];
       targets.forEach(function (target) {
-        if (target.key === "cc") return;
         const maxValue = GREATER_MOD_MAX[target.kind];
-        if (!maxValue) return;
-        const newValue =
-          target.key === source.key ? Math.max(base, maxValue) : maxValue;
-        const gain = newValue * profile.weights[target.key] - sourcePoints;
+        if (!maxValue) return; // flats have no Greater score value
+        const newValue = target.key === source.key
+          ? Math.max(source.value, maxValue)
+          : maxValue;
+        const gain = newValue * profile.weights[target.key] - source.points;
         if (gain <= 1e-9) return;
-        if (best && gain <= best.points + 1e-9) return;
-        best = {
+        if (bestScore && gain <= bestScore.points + 1e-9) return;
+        bestScore = {
           points: gain,
           sourceKey: source.key,
-          sourceLabel: source.label + source.suffix,
-          sourceValue: base,
-          sourcePoints: sourcePoints,
+          sourceLabel: source.label,
+          sourceValue: source.value,
+          sourcePoints: source.points,
           targetKey: target.key,
-          targetLabel: target.label + target.suffix,
+          targetLabel: target.label,
           targetValue: newValue,
           targetPoints: newValue * profile.weights[target.key],
         };
       });
     });
-    return best;
-  }
 
-  // A Greater gem can be applied to ONE flat stat of a Lv 85 gear at +15. Only
-  // that one flat is modded away; the remaining n−1 flats stay worth zero. The
-  // score to aim for is therefore (total rolls − (n−1)) × target per roll,
-  // which is exactly the old flat-reduced Bench plus one max roll (8 points).
-  function flatStatModPlan(profile, stage, currentScore, flatCount, stats, plusThree, perRoll, targetKey) {
-    const flat = normalizeFlatCount(flatCount);
-    if (!profile || profile.level !== 85 || Number(stage) !== 15 || !flat) return null;
+    // Adding a flat (percentage source -> flat target) lowers the Bench by one
+    // Target/roll. Flat -> flat leaves the flat count unchanged, so skip it.
+    let bestFlat = null;
+    if (mode === "any") {
+      sources.forEach(function (source) {
+        if (source.isFlat || !emptyFlats.length) return;
+        if (bestFlat) return;
+        bestFlat = {
+          sourceKey: source.key,
+          sourceLabel: source.label,
+          sourceValue: source.value,
+          sourcePoints: source.points,
+          targetKey: emptyFlats[0],
+          targetLabel: FLAT_LABELS[emptyFlats[0]],
+          targetValue: 0,
+          targetPoints: 0,
+          benchReduction: perRollTarget,
+          points: 0,
+        };
+      });
+    }
 
-    const target = resolvePerRoll(profile, perRoll);
-    const targetRolls = totalRolls(profile) - (flat - 1);
-    const goal = targetRolls * target;
-    const score = parseValue(currentScore);
-    const deficit = goal - score;
-    const base = {
-      flatCount: flat,
-      targetRolls: targetRolls,
-      targetPerRoll: target,
-      target: goal,
-      score: score,
-      deficit: deficit,
-    };
-    if (deficit <= 1e-9) return Object.assign(base, { status: "met" });
-
-    // The modded stat must not already be on the gear, and CC is excluded
-    // because its Greater mod value is one lower than a normal roll.
-    const values = effectiveStats(stats, plusThree);
-    const candidates = STATS.filter(function (stat) {
-      return stat.key !== "cc" && values[stat.key] <= 0 && Boolean(GREATER_MOD_RANGE[stat.kind]);
-    }).map(function (stat) {
-      return {
-        key: stat.key,
-        label: stat.label + stat.suffix,
-        weight: profile.weights[stat.key],
-        range: GREATER_MOD_RANGE[stat.kind],
-      };
-    });
-    if (!candidates.length) return Object.assign(base, { status: "no-target" });
-
-    // Auto picks the stat needing the smallest value (the highest score weight).
-    // Ties fall back to the larger Greater max for more headroom.
-    const ranked = candidates.slice().sort(function (a, b) {
-      if (b.weight !== a.weight) return b.weight - a.weight;
-      return b.range.max - a.range.max;
-    });
-    const chosen = ranked.find(function (stat) {
-      return stat.key === targetKey;
-    }) || ranked[0];
-    const minValue = deficit / chosen.weight;
-    const displayValue = Math.ceil((minValue - 1e-9) * 100) / 100;
-
-    return Object.assign(base, {
-      status: "plan",
-      sourceLabel: "Flat stat",
-      targetKey: chosen.key,
-      targetLabel: chosen.label,
-      weight: chosen.weight,
-      auto: chosen.key === ranked[0].key,
-      minValue: minValue,
-      displayValue: displayValue,
-      rangeMin: chosen.range.min,
-      rangeMax: chosen.range.max,
-      points: minValue * chosen.weight,
-      finalScore: score + minValue * chosen.weight,
-      achievable: minValue <= chosen.range.max + 1e-9,
-      belowMin: minValue < chosen.range.min - 1e-9,
-      candidates: ranked.map(function (stat) {
-        return { key: stat.key, label: stat.label };
-      }),
+    if (!bestScore && !bestFlat) return null;
+    const primary = bestScore || bestFlat;
+    return Object.assign({}, primary, {
+      score: bestScore,
+      flat: bestFlat,
+      benchReduction: bestFlat ? bestFlat.benchReduction : 0,
+      eligibleKeys: sources.map(function (source) { return source.key; }),
     });
   }
 
-  function buildReachability(profile, currentStage, currentScore, hasStats, modGem, perRoll, flatCount) {
+  // Reachability is deliberately raw: only the score and remaining rolls are
+  // projected. The mod gem is calculated separately in its own tab and never
+  // added here. Flats only lower the Bench, not the score.
+  function buildReachability(profile, currentStage, currentScore, hasStats, perRoll, flatCount, flatRolls) {
     const currentRolls = rollsAt(profile, currentStage);
     const maxRollPoints = profile.maxRollPoints;
     const target = resolvePerRoll(profile, perRoll);
-    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, perRoll);
-    const gemBlocked = normalizeFlatCount(flatCount) > 0;
+    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls);
 
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);
-      // Flat stats only lower the target; the gear score is unaffected.
       const benchmark = rolls * target - flatAdjustment;
 
       if (stage < currentStage) {
@@ -394,26 +480,10 @@
           remaining: 0,
           state: "past",
           reachable: null,
-          gemPoints: 0,
-          gemMode: modGem ? modGem.mode : "off",
         };
       }
 
       const remaining = rolls - currentRolls;
-      const gem =
-        hasStats && modGem && !gemBlocked
-          ? bestGreaterModGain(
-              modGem.mode,
-              profile,
-              modGem.stats,
-              modGem.plusThree,
-              remaining
-            )
-          : null;
-      const gemPoints = gem ? gem.points : 0;
-      const rawBestCase = currentScore + remaining * maxRollPoints;
-      const bestCase = rawBestCase + gemPoints;
-
       if (!hasStats) {
         return {
           stage: stage,
@@ -424,11 +494,10 @@
           remaining: remaining,
           state: "empty",
           reachable: null,
-          gemPoints: 0,
-          gemMode: modGem ? modGem.mode : "off",
         };
       }
 
+      const bestCase = currentScore + remaining * maxRollPoints;
       const reachable = bestCase + 1e-9 >= benchmark;
       const state =
         stage === currentStage
@@ -444,18 +513,10 @@
         rolls: rolls,
         benchmark: benchmark,
         bestCase: bestCase,
-        rawBestCase: rawBestCase,
+        rawBestCase: bestCase,
         remaining: remaining,
         state: state,
         reachable: reachable,
-        gemPoints: gemPoints,
-        gemMode: modGem ? modGem.mode : "off",
-        gemSourceLabel: gem ? gem.sourceLabel : null,
-        gemSourceValue: gem ? gem.sourceValue : null,
-        gemSourcePoints: gem ? gem.sourcePoints : null,
-        gemTargetLabel: gem ? gem.targetLabel : null,
-        gemTargetValue: gem ? gem.targetValue : null,
-        gemTargetPoints: gem ? gem.targetPoints : null,
       };
     });
   }
@@ -487,11 +548,20 @@
     GREATER_MOD_RANGE: GREATER_MOD_RANGE,
     MAX_BASE_SUBSTATS: MAX_BASE_SUBSTATS,
     MAX_FLAT_STATS: MAX_FLAT_STATS,
+    FLAT_STAT_KEYS: FLAT_STAT_KEYS,
+    FLAT_LABELS: FLAT_LABELS,
     normalizeFlatCount: normalizeFlatCount,
+    countPresentFlats: countPresentFlats,
+    countGoodFlats: countGoodFlats,
+    countBadFlats: countBadFlats,
+    goodFlatKey: goodFlatKey,
+    normalizeFlats: normalizeFlats,
+    normalizeFlatRolls: normalizeFlatRolls,
+    countFlatRolls: countFlatRolls,
     resolveFlatAdjustment: resolveFlatAdjustment,
+    flatAdjustmentParts: flatAdjustmentParts,
     substatOverflow: substatOverflow,
     bestGreaterModGain: bestGreaterModGain,
-    flatStatModPlan: flatStatModPlan,
     getProfile: getProfile,
     rollsAt: rollsAt,
     totalRolls: totalRolls,
