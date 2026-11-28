@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const calc = require("../web/calc.js");
 
-const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, deriveFromSlots, normalizeFlatCount, normalizeFlats, normalizeFlatRolls, countFlatRolls, countPresentFlats, countGoodFlats, countBadFlats, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, FLAT_STAT_KEYS, round2 } = calc;
+const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, modConversions, deriveFromSlots, normalizeFlatCount, normalizeFlats, normalizeFlatRolls, countFlatRolls, countPresentFlats, countGoodFlats, countBadFlats, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, FLAT_STAT_KEYS, round2 } = calc;
 
 function benchmarks(profile, perRoll) {
   return buildBenchmarkTable(profile, perRoll).map((row) => round2(row.benchmark));
@@ -563,6 +563,42 @@ test("deriveFromSlots rejects duplicates and invalid picks", () => {
   assert.equal(d.slots[1].kind, "");
   assert.equal(d.slots[2].kind, "");
   assert.equal(countPresentFlats(d.flats), 0);
+});
+
+test("modConversions describes the three conversion categories", () => {
+  const p = getProfile(85);
+  const stats = Object.assign(blankStats(), { atk: 4 });
+  const flats = normalizeFlats({ hp: { present: true, good: false } });
+  const out = modConversions(p, stats, blankRolls(), flats, blankFlatRolls(), 0);
+  assert.deepEqual(out.map(function (c) { return c.key; }), ["flatToPct", "pctToFlat", "sameType"]);
+
+  const flatToPct = out.find(function (c) { return c.key === "flatToPct"; });
+  assert.equal(flatToPct.benchDelta, 6.08); // flat removed -> reduction added back
+  assert.equal(flatToPct.scoreDelta, 8);
+
+  const pctToFlat = out.find(function (c) { return c.key === "pctToFlat"; });
+  assert.equal(pctToFlat.benchDelta, -6.08); // flat added -> Bench drops
+  assert.equal(pctToFlat.scoreDelta, -4); // source points removed
+
+  const same = out.find(function (c) { return c.key === "sameType"; });
+  assert.equal(same.benchDelta, 0);
+  assert.equal(same.scoreDelta, 4);
+});
+
+test("reachability deltas shift Bench and best-case for a conversion", () => {
+  const p = getProfile(85);
+  const args = [p, 0, 4, true, undefined, 1, blankFlatRolls()];
+  const raw = buildReachability.apply(null, args);
+  assert.equal(raw[5].benchmark, 48.64);
+  assert.equal(raw[5].bestCase, 44);
+
+  const flatToPct = buildReachability.apply(null, args.concat([{ scoreDelta: 8, benchDelta: 6.08 }]));
+  assert.equal(round2(flatToPct[5].benchmark), 54.72);
+  assert.equal(flatToPct[5].bestCase, 52);
+
+  const pctToFlat = buildReachability.apply(null, args.concat([{ scoreDelta: -4, benchDelta: -6.08 }]));
+  assert.equal(round2(pctToFlat[5].benchmark), 42.56);
+  assert.equal(pctToFlat[5].bestCase, 40);
 });
 
 test("substat slot overflow is reported but does not block scoring", () => {

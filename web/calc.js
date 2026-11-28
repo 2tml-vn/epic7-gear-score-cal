@@ -513,10 +513,140 @@
     });
   }
 
-  // Reachability is deliberately raw: only the score and remaining rolls are
-  // projected. The mod gem is calculated separately in its own tab and never
-  // added here. Flats only lower the Bench, not the score.
-  function buildReachability(profile, currentStage, currentScore, hasStats, perRoll, flatCount, flatRolls) {
+  // The three conversion categories offered in the Mod gem tab. Each source
+  // must still be at one base roll. A conversion can change the Bench (adding
+  // or removing a flat) and/or the score, so each table gets its own deltas.
+  function modConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, perRoll) {
+    if (!profile || profile.level !== 85) return [];
+    const values = stats || {};
+    const added = plusThree || {};
+    const flatValues = flats || {};
+    const flatAdded = flatRolls || {};
+    const target = resolvePerRoll(profile, perRoll);
+
+    const pctSources = STATS.filter(function (stat) {
+      const rolls = Array.isArray(added[stat.key]) ? added[stat.key] : [];
+      return parseValue(values[stat.key]) > 0 && !rolls.length;
+    }).map(function (stat) {
+      const base = parseValue(values[stat.key]);
+      return {
+        key: stat.key,
+        label: stat.label + stat.suffix,
+        base: base,
+        points: base * profile.weights[stat.key],
+      };
+    });
+    const flatSources = FLAT_STAT_KEYS.filter(function (key) {
+      const flat = flatValues[key];
+      const rolls = Number(flatAdded[key]);
+      return Boolean(flat && flat.present) && !(Number.isFinite(rolls) && rolls > 0);
+    }).map(function (key) {
+      return { key: key, label: FLAT_LABELS[key], points: 0 };
+    });
+    const emptyStats = STATS.filter(function (stat) {
+      return Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0;
+    }).map(function (stat) {
+      return {
+        key: stat.key,
+        label: stat.label + stat.suffix,
+        points: GREATER_MOD_MAX[stat.kind] * profile.weights[stat.key],
+      };
+    });
+    const absentFlats = FLAT_STAT_KEYS.filter(function (key) {
+      return !(flatValues[key] && flatValues[key].present);
+    }).map(function (key) {
+      return { key: key, label: FLAT_LABELS[key] };
+    });
+
+    const existingCount =
+      STATS.filter(function (stat) { return parseValue(values[stat.key]) > 0; }).length +
+      FLAT_STAT_KEYS.filter(function (key) {
+        return Boolean(flatValues[key] && flatValues[key].present);
+      }).length;
+    if (Number(remainingRolls) > 0 && existingCount < 2) return [];
+
+    const out = [];
+
+    // A flat becomes a scoring stat: its Bench reduction is added back and
+    // the new stat's max points are gained.
+    if (flatSources.length && emptyStats.length) {
+      let bestTarget = emptyStats[0];
+      emptyStats.forEach(function (stat) {
+        if (stat.points > bestTarget.points) bestTarget = stat;
+      });
+      out.push({
+        key: "flatToPct",
+        label: "Flat stat → %",
+        sourceLabel: flatSources[0].label,
+        targetLabel: bestTarget.label,
+        scoreDelta: bestTarget.points,
+        benchDelta: target,
+        bestCaseBonus: 0,
+        detail: "Bench +" + fmt(target) + " (flat removed) · +" + fmt(bestTarget.points) + " pts",
+      });
+    }
+
+    // A scoring stat becomes a flat: the Bench drops by one Target/roll and
+    // the source's score points disappear.
+    if (pctSources.length && absentFlats.length) {
+      let source = pctSources[0];
+      pctSources.forEach(function (stat) {
+        if (stat.points < source.points) source = stat;
+      });
+      out.push({
+        key: "pctToFlat",
+        label: "% → Flat stat",
+        sourceLabel: source.label,
+        targetLabel: absentFlats[0].label,
+        scoreDelta: -source.points,
+        benchDelta: -target,
+        bestCaseBonus: 0,
+        detail: "Bench −" + fmt(target) + " (flat added) · −" + fmt(source.points) + " pts",
+      });
+    }
+
+    // Same-category conversions leave the Bench alone; only flat → flat has
+    // no gain at all, so that case is omitted.
+    if (pctSources.length) {
+      let best = null;
+      pctSources.forEach(function (source) {
+        const targets = [source].concat(emptyStats.filter(function (stat) {
+          return stat.key !== source.key;
+        }));
+        targets.forEach(function (targetStat) {
+          const gain = targetStat.key === source.key
+            ? (GREATER_MOD_MAX[STATS.find(function (stat) { return stat.key === source.key; }).kind] - source.base) *
+              profile.weights[source.key]
+            : targetStat.points - source.points;
+          if (gain <= 1e-9) return;
+          if (best && gain <= best.gain + 1e-9) return;
+          best = { source: source, target: targetStat, gain: gain };
+        });
+      });
+      if (best) {
+        out.push({
+          key: "sameType",
+          label: "% → %",
+          sourceLabel: best.source.label,
+          targetLabel: best.target.label,
+          scoreDelta: best.gain,
+          benchDelta: 0,
+          bestCaseBonus: 0,
+          detail: "Bench unchanged · +" + fmt(best.gain) + " pts",
+        });
+      }
+    }
+    return out;
+  }
+
+  // Reachability is raw by default: only the score and remaining rolls are
+  // projected. Optional deltas let the Mod gem tab show a conversion's effect
+  // on the Bench and the score without changing the Calculator's table.
+  function buildReachability(profile, currentStage, currentScore, hasStats, perRoll, flatCount, flatRolls, options) {
+    const opts = options || {};
+    const scoreDelta = Number(opts.scoreDelta) || 0;
+    const benchDelta = Number(opts.benchDelta) || 0;
+    const bestCaseBonus = Number(opts.bestCaseBonus) || 0;
     const currentRolls = rollsAt(profile, currentStage);
     const maxRollPoints = profile.maxRollPoints;
     const target = resolvePerRoll(profile, perRoll);
@@ -524,7 +654,7 @@
 
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);
-      const benchmark = rolls * target - flatAdjustment;
+      const benchmark = rolls * target - flatAdjustment + benchDelta;
 
       if (stage < currentStage) {
         return {
@@ -553,7 +683,7 @@
         };
       }
 
-      const bestCase = currentScore + remaining * maxRollPoints;
+      const bestCase = currentScore + scoreDelta + remaining * maxRollPoints + bestCaseBonus;
       const reachable = bestCase + 1e-9 >= benchmark;
       const state =
         stage === currentStage
@@ -619,6 +749,7 @@
     flatAdjustmentParts: flatAdjustmentParts,
     substatOverflow: substatOverflow,
     bestGreaterModGain: bestGreaterModGain,
+    modConversions: modConversions,
     getProfile: getProfile,
     rollsAt: rollsAt,
     totalRolls: totalRolls,

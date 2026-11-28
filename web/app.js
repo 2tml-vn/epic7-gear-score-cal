@@ -17,6 +17,7 @@
     buildBenchmarkTable,
     buildReachability,
     bestGreaterModGain,
+    modConversions,
     FLAT_STAT_KEYS,
     FLAT_LABELS,
     countPresentFlats,
@@ -61,13 +62,11 @@
     totalScore: document.getElementById("total-score"),
     reachRows: document.getElementById("reach-rows"),
     reachNote: document.getElementById("reach-note"),
-    modgemReachRows: document.getElementById("modgem-reach-rows"),
-    modgemReachNote: document.getElementById("modgem-reach-note"),
     modGemControl: document.getElementById("mod-gem-control"),
     modGemLive: document.getElementById("mod-gem-live"),
     modPlan: document.getElementById("mod-plan"),
     benchGrid: document.getElementById("bench-grid"),
-    modgemBenchRows: document.getElementById("modgem-bench-rows"),
+    modgemConversions: document.getElementById("modgem-conversions"),
     rollTarget: document.getElementById("roll-target"),
     rollValueLabel: document.getElementById("roll-value-label"),
     rollValue: document.getElementById("roll-value"),
@@ -467,22 +466,6 @@
     });
   }
 
-  function renderModgemBenchmark(profile, target, stage) {
-    const rows = buildBenchmarkTable(profile, target);
-    els.modgemBenchRows.innerHTML = rows
-      .map(function (row) {
-        return (
-          '<tr class="' + (row.stage === stage ? "is-current" : "") + '" data-stage="' + row.stage + '">' +
-          "<td>" + formatStage(row.stage) + "</td>" +
-          "<td>" + row.rolls + "</td>" +
-          '<td class="formula">' + row.formula + "</td>" +
-          '<td class="bench-value">' + fmt(row.benchmark) + "</td>" +
-          "</tr>"
-        );
-      })
-      .join("");
-  }
-
   function setSelected(container, attr, value, skipDisabled) {
     container.querySelectorAll("button").forEach(function (btn) {
       if (skipDisabled && btn.disabled) return;
@@ -555,6 +538,7 @@
       note += " The flat stat adjustment of " + fmt(detail.adjustment) +
         " pts lowers every Bench value; the gear score is unchanged.";
     }
+    if (detail.extraNote) note += " " + detail.extraNote;
     noteEl.textContent = note;
   }
 
@@ -647,6 +631,81 @@
     }
   }
 
+  // One reachability table per conversion that is actually possible for the
+  // current gear and stage. The deltas come from calc.js so the Bench and the
+  // best-case score reflect that specific conversion.
+  function renderModgemConversions(profile, score, hasStats, stage, target, flatAdjustment, data) {
+    const remaining = totalRolls(profile) - rollsAt(profile, stage);
+    const conversions = modConversions(
+      profile,
+      data.stats,
+      data.plusThree,
+      data.flats,
+      data.flatRolls,
+      remaining,
+      target
+    );
+    if (!conversions.length) {
+      els.modgemConversions.innerHTML =
+        '<div class="sheet-panel conversion-panel">' +
+        '<p class="mod-plan-empty">No conversion is possible with the current substats at this stage.</p></div>';
+      return;
+    }
+
+    els.modgemConversions.innerHTML = conversions
+      .map(function (conv, index) {
+        return (
+          '<section class="sheet-panel conversion-panel" data-conversion="' + conv.key + '">' +
+          '<div class="panel-heading compact"><h2>' + conv.label + "</h2>" +
+          '<span class="conversion-flow">' + conv.sourceLabel + " → " + conv.targetLabel + "</span></div>" +
+          '<div class="table-wrap"><table class="reach-table">' +
+          "<thead><tr><th>Stage</th><th>Rolls</th><th>Bench</th><th>Best case</th><th>Result</th></tr></thead>" +
+          '<tbody data-conversion-rows="' + index + '"></tbody></table></div>' +
+          '<p class="hint" data-conversion-note="' + index + '"></p>' +
+          "</section>"
+        );
+      })
+      .join("");
+
+    const baseParts = flatAdjustmentParts(profile, data.flats, data.flatRolls, target);
+    conversions.forEach(function (conv, index) {
+      const parts = baseParts.slice();
+      if (conv.benchDelta) {
+        parts.push({
+          label: conv.benchDelta > 0 ? "mod: flat removed" : "mod: flat added",
+          points: -conv.benchDelta,
+        });
+      }
+      const rows = buildReachability(
+        profile,
+        stage,
+        score.total,
+        hasStats,
+        target,
+        countPresentFlats(data.flats),
+        data.flatRolls,
+        {
+          scoreDelta: conv.scoreDelta,
+          benchDelta: conv.benchDelta,
+          bestCaseBonus: conv.bestCaseBonus,
+        }
+      );
+      renderReach(
+        rows,
+        profile,
+        stage,
+        {
+          target: target,
+          parts: parts,
+          adjustment: flatAdjustment - conv.benchDelta,
+          extraNote: conv.detail,
+        },
+        els.modgemConversions.querySelector('[data-conversion-rows="' + index + '"]'),
+        els.modgemConversions.querySelector('[data-conversion-note="' + index + '"]')
+      );
+    });
+  }
+
   function renderBenchmarks(profile, stage) {
     els.benchGrid.querySelectorAll(".bench-card").forEach(function (card) {
       const active = card.dataset.profile === profile.key;
@@ -726,9 +785,8 @@
       adjustment: flatAdjustment,
     };
     renderReach(reachRows, profile, displayStage, reachDetail);
-    renderReach(reachRows, profile, displayStage, reachDetail, els.modgemReachRows, els.modgemReachNote);
     renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data);
-    renderModgemBenchmark(profile, target, displayStage);
+    renderModgemConversions(profile, score, hasStats, displayStage, target, flatAdjustment, data);
     buildBenchmarkCards();
     renderBenchmarks(profile, displayStage);
   }

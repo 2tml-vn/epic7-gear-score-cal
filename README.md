@@ -77,7 +77,13 @@ Every substat on the gear can be the **source** — percentage stats and flat AT
 
 **Targets** are empty percentage stats (ATK / HP / DEF / EFF / ER), SPD, Crit Damage, **Crit Chance** (Greater 2–4, worth 6.40 pts at Lv 85), and flat ATK / HP / DEF not already on the gear. A same-stat mod keeps the higher of the old and new values. Only **one** conversion is projected per gear.
 
-The tab does its own **live calculation at the gear's current enhancement stage**: gear score, remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a flat target scores **0 points** but adds a flat, lowering the Bench by one Target/roll (e.g. `Bench 54.72 → 48.64 after mod`). Reachability on the Calculator tab stays raw, so these gem results are shown only here. A compact **progression benchmark table** sits side by side with the calculation, showing the same stage / rolls / calculation / benchmark rows as the Benchmarks tab with the current stage highlighted. A full-width **reachability table** sits below both panels — the same raw stage-by-stage Bench / Best case / Result rows as the Calculator tab, not gem-adjusted.
+The tab does its own **live calculation at the gear's current enhancement stage**: gear score, remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a flat target scores **0 points** but adds a flat, lowering the Bench by one Target/roll (e.g. `Bench 54.72 → 48.64 after mod`). Reachability on the Calculator tab stays raw, so these gem results are shown only here. Beside the calculation, the tab shows one **benchmark reachability table per conversion type that is actually possible** for the current gear and stage:
+
+1. **Flat stat → %** — the flat is removed, so its one Target/roll Bench reduction is added back, and the new stat's max points are added to the score.
+2. **% → Flat stat** — a flat is added, so the Bench drops by one Target/roll and the source's score points are removed.
+3. **% → %** (or flat → flat) — the Bench is unchanged; only positive score gains are shown (flat → flat has no gain and is omitted).
+
+Each table uses the same Stage / Rolls / Bench / Best case / Result columns as the Calculator tab, with its own conversion flow and note. The Calculator tab remains raw — these conversion tables are shown only here.
 
 ```
 gem points      = highest (new points − old points) over eligible sources and targets, floored at zero

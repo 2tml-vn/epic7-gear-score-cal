@@ -1651,13 +1651,23 @@ html[data-theme="light"] .icon-sun {
   align-items: start;
 }
 
-.modgem-bench-panel {
+.modgem-conversion-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.conversion-panel {
+  min-width: 0;
   padding: 12px 14px;
 }
 
-.modgem-reach-panel {
-  margin-top: 14px;
-  padding: 12px 14px;
+.conversion-flow {
+  color: var(--accent-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .modgem-panel {
