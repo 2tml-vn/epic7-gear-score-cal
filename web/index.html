@@ -128,7 +128,7 @@
                 </table>
               </div>
               <p id="flat-note" class="flat-note" hidden></p>
-              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, flats lower the Bench values in reachability, not this score: every roll on a flat, base roll included, costs one Target / roll. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
+              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, flats lower the Bench values in reachability, not this score: a flat's base roll costs one Target / roll, and added rolls count only on a flat marked Good. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
             </div>
 
             <div class="side-column">
@@ -206,7 +206,7 @@
                     <tr><td>SPD</td><td>2.000</td><td>2.000</td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>Crit Chance %</td><td>1.600 <span class="muted">(8/5)</span></td><td>1.667 <span class="muted">(5/3)</span></td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>Crit Damage %</td><td>1.143 <span class="muted">(8/7)</span></td><td>1.250 <span class="muted">(5/4)</span></td><td>8.00</td><td>10.00</td></tr>
-                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: lowers Bench, not the gear score — one Target / roll for every roll on a flat, base roll included, good or bad</td></tr>
+                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: lowers Bench, not the gear score — one Target / roll for each flat's base roll, plus added rolls only on a Good flat</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -251,7 +251,7 @@
                 <li><strong>Reachability</strong> = current score + remaining rolls × max roll value ≥ benchmark.</li>
                 <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 6.0857 ≈ 6.08</code>.</li>
                 <li>The Lv 88 target of 8.04 is the calibrated 10-point-system average per roll.</li>
-                <li>Main stats and set bonuses are not part of the score. On Lv 85, flats lower the Bench values but never the gear score: every roll on a flat, base roll included, costs one target per roll (default 6.08), good or bad. Lv 88 ignores flats.</li>
+                <li>Main stats and set bonuses are not part of the score. On Lv 85, flats lower the Bench values but never the gear score: each flat's base roll costs one target per roll (default 6.08), and added rolls count only when the flat is marked Good. Lv 88 ignores flats.</li>
                 <li>Examples with the default target: one flat (base roll only) lowers Bench by 6.08, one flat with one added roll by 12.16, two flats by 12.16. Hover any Bench number for its full calculation.</li>
                 <li>At most one flat can be <strong>good</strong> — that only labels its rolls and keeps it out of the +15 mod suggestion; it does not change the Bench math.</li>
                 <li>A roll can land on a present flat stat: it uses one of the nine rolls but adds no score. The +15 flat-stat mod only offers bad flats still at their base roll, and adds that flat's one Target/roll reduction back to the Bench.</li>

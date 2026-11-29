@@ -9,6 +9,7 @@
     rollsAt,
     totalRolls,
     computeScore,
+    effectiveStats,
     rollOptions,
     deriveFromSlots,
     countFlatRolls,
@@ -684,6 +685,7 @@
         target,
         countPresentFlats(data.flats),
         data.flatRolls,
+        data.flats,
         {
           scoreDelta: conv.scoreDelta,
           benchDelta: conv.benchDelta,
@@ -736,10 +738,10 @@
     lastProfileKey = profile.key;
     const data = derived();
     const target = state.perRoll[profile.key];
-    const score = computeScore(profile, data.stats);
+    const score = computeScore(profile, effectiveStats(data.stats, data.plusThree));
     const flatCount = countPresentFlats(data.flats);
     const flatParts = flatAdjustmentParts(profile, data.flats, data.flatRolls, target);
-    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, target, data.flatRolls);
+    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, target, data.flatRolls, data.flats);
     const hasStats = score.rows.some(function (row) { return row.value > 0; });
     const displayStage = effectiveStage(state.stage, totalRollCount());
 
@@ -777,7 +779,8 @@
       hasStats,
       target,
       flatCount,
-      data.flatRolls
+      data.flatRolls,
+      data.flats
     );
     const reachDetail = {
       target: target,

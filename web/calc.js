@@ -334,14 +334,19 @@
   // never change the gear score — they only lower the Bench values, because
   // those rolls cannot contribute a scoring stat.
   //
-  // Every roll on a flat costs one Target / roll: its base roll plus each
-  // added roll, whether the flat is marked good or bad. There is no separate
+  // Every flat's base roll costs one Target / roll, good or bad. Added rolls
+  // count only when they land on a flat marked good. There is no separate
   // max-roll (8-point) cost.
-  function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls) {
+  function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats) {
     if (!profile || profile.level !== 85) return 0;
     const present = normalizeFlatCount(flatCount);
-    const added = countFlatRolls(flatRolls);
-    return (present + added) * resolvePerRoll(profile, perRoll);
+    let extra = 0;
+    FLAT_STAT_KEYS.forEach(function (key) {
+      if (!flats || !flats[key] || !flats[key].good) return;
+      const n = Number(flatRolls && flatRolls[key]);
+      if (Number.isFinite(n) && n > 0) extra += Math.floor(n);
+    });
+    return (present + extra) * resolvePerRoll(profile, perRoll);
   }
 
   // Per-flat components for the Bench hover breakdown, in ATK / HP / DEF order.
@@ -352,9 +357,12 @@
       return Boolean(flats && flats[key] && flats[key].present);
     }).map(function (key) {
       const n = Number(flatRolls && flatRolls[key]);
-      const added = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+      const rolled = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+      const good = Boolean(flats[key].good);
+      const added = good ? rolled : 0;
       return {
         key: key,
+        good: good,
         label: FLAT_LABELS[key] + " " + (added
           ? "base roll + " + added + " added " + (added === 1 ? "roll" : "rolls")
           : "base roll"),
@@ -642,7 +650,7 @@
   // Reachability is raw by default: only the score and remaining rolls are
   // projected. Optional deltas let the Mod gem tab show a conversion's effect
   // on the Bench and the score without changing the Calculator's table.
-  function buildReachability(profile, currentStage, currentScore, hasStats, perRoll, flatCount, flatRolls, options) {
+  function buildReachability(profile, currentStage, currentScore, hasStats, perRoll, flatCount, flatRolls, flats, options) {
     const opts = options || {};
     const scoreDelta = Number(opts.scoreDelta) || 0;
     const benchDelta = Number(opts.benchDelta) || 0;
@@ -650,7 +658,7 @@
     const currentRolls = rollsAt(profile, currentStage);
     const maxRollPoints = profile.maxRollPoints;
     const target = resolvePerRoll(profile, perRoll);
-    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls);
+    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats);
 
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);

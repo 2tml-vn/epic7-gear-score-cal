@@ -37,17 +37,17 @@ Score = (ATK% + HP% + DEF% + EFF% + ER%) × 10/9
 
 The extended 5-speed roll on Lv 85 Epic uses the normal SPD weight and is worth 10 points. Reachability projections deliberately keep using the standard 8-point maximum for Lv 85 gear (see below).
 
-**Flat adjustment (Lv 85 only):** flat ATK / HP / DEF substats do **not** change the gear score. They only lower the **Bench** value at every stage in reachability, because those rolls cannot land on a scoring stat. At most **one** flat can be marked **good**; clicking Good on another flat moves the marker. The marker only labels rolls in the roll log and keeps that flat out of the `+15` mod suggestion — it does not change the Bench.
+**Flat adjustment (Lv 85 only):** flat ATK / HP / DEF substats do **not** change the gear score. They only lower the **Bench** value at every stage in reachability, because those rolls cannot land on a scoring stat. At most **one** flat can be marked **good**; clicking Good on another flat moves the marker.
 
 ```
-rolls on flats = (number of present flats) + (added rolls on them)
-target         = editable Target / roll
+counted rolls = (number of present flats) + (added rolls on flats marked good)
+target        = editable Target / roll
 
-adjustment = rolls on flats × target
+adjustment = counted rolls × target
 Bench      = rolls at stage × target − adjustment
 ```
 
-Every roll on a flat costs exactly one Target / roll, including its base roll, whether the flat is good or bad. With the default 6.08 target: one flat lowers Bench by 6.08, one flat with one added roll by 12.16, two flats by 12.16, and two flats with one added roll by 18.24. The gear score and best-case score are unchanged, so a lower Bench makes stages easier to reach. Hover any Bench number to see its full calculation (`rolls × target − each flat component = Bench`). Lv 88 Epic ignores flats. A gear has at most four substat slots, so an error is shown when `flat count + base-valued percentage stats > 4` (the score is still calculated).
+Every flat's **base roll** counts one Target / roll, good or not. **Added rolls** count only when they land on a flat marked **good**; rolls on a normal flat leave the Bench unchanged. With the default 6.08 target: a normal flat lowers Bench by 6.08 even with added rolls; a good flat with one added roll lowers it by 12.16, and with two added rolls by 18.24. The gear score and best-case score are unchanged, so a lower Bench makes stages easier to reach. Hover any Bench number to see its full calculation (`rolls × target − each flat component = Bench`). Lv 88 Epic ignores flats.
 
 **Benchmarks** are cumulative targets, `rolls at stage × target per roll`:
 
