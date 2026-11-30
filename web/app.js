@@ -765,7 +765,7 @@
     renderSlots(profile, score);
     els.flatNote.hidden = flatAdjustment === 0;
     els.flatNote.textContent = flatAdjustment > 0
-      ? "Flat stats do not change this score; they lower every Bench value by " +
+      ? "Flat stats do not change this score; one flat base roll (plus added rolls on a Good flat) lowers every Bench value by " +
         fmt(flatAdjustment) + " (" +
         flatParts.map(function (part) { return part.label + " = " + fmt(part.points); }).join("; ") + ")."
       : "";
@@ -1058,7 +1058,11 @@
     if (good && !good.disabled) {
       const slot = state.slots[Number(good.dataset.slot)];
       if (slot && slot.kind === "flat") {
-        slot.good = !slot.good;
+        const turningOn = !slot.good;
+        state.slots.forEach(function (other) {
+          if (other !== slot && other.kind === "flat") other.good = false;
+        });
+        slot.good = turningOn;
         render();
         scheduleSave();
       }

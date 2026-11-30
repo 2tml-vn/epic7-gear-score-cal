@@ -13,7 +13,7 @@ A portable, offline Windows app that calculates Epic Seven gear scores and check
 - Each added roll advances the displayed enhancement level by `+3` and the roll count by one (capped at `+15`). Changing the Enhance buttons rebalances the added rolls to match the selected stage.
 - The substat grid has four columns — **Slot**, **Substat** (stat picker with BASE value picker), **Value + Rolls** (custom value, `+3` chips, and `base → total`), and **Points** — with the total gear score in the footer. Clearing a slot empties it immediately.
 
-Main stats and set bonuses are ignored entirely. On **Lv 85 Epic only**, flats lower the Bench but never the gear score; a flat can be marked **good** in its slot (you are happy for rolls to land there). Lv 88 ignores flats. Flats do **not** disable the mod gem — a flat can be the gem source or target as long as only its base roll is there.
+Main stats and set bonuses are ignored entirely. On **Lv 85 Epic only**, flats lower the Bench but never the gear score; a flat can be marked **good** in its slot (you are happy for rolls to land there). Only one flat base roll counts, and added rolls count only on the good flat. Lv 88 ignores flats. Flats do **not** disable the mod gem — a flat can be the gem source or target as long as only its base roll is there.
 
 **Score**
 
@@ -40,14 +40,14 @@ The extended 5-speed roll on Lv 85 Epic uses the normal SPD weight and is worth 
 **Flat adjustment (Lv 85 only):** flat ATK / HP / DEF substats do **not** change the gear score. They only lower the **Bench** value at every stage in reachability, because those rolls cannot land on a scoring stat. At most **one** flat can be marked **good**; clicking Good on another flat moves the marker.
 
 ```
-counted rolls = (number of present flats) + (added rolls on flats marked good)
+counted rolls = 1 (if any flat is present) + (added rolls on the flat marked good)
 target        = editable Target / roll
 
 adjustment = counted rolls × target
 Bench      = rolls at stage × target − adjustment
 ```
 
-Every flat's **base roll** counts one Target / roll, good or not. **Added rolls** count only when they land on a flat marked **good**; rolls on a normal flat leave the Bench unchanged. With the default 6.08 target: a normal flat lowers Bench by 6.08 even with added rolls; a good flat with one added roll lowers it by 12.16, and with two added rolls by 18.24. The gear score and best-case score are unchanged, so a lower Bench makes stages easier to reach. Hover any Bench number to see its full calculation (`rolls × target − each flat component = Bench`). Lv 88 Epic ignores flats.
+Only **one** flat's **base roll** counts one Target / roll — the **good** flat when one is marked, otherwise the first present flat in ATK / HP / DEF order. Extra flats do not lower the Bench further; which flat is chosen changes only the hover label, not the number. **Added rolls** count only when they land on the flat marked **good**; rolls on a normal flat leave the Bench unchanged. With the default 6.08 target: one flat lowers Bench by 6.08 whether there are one, two, or three flats; a good flat with one added roll lowers it by 12.16, and with two added rolls by 18.24. The gear score and best-case score are unchanged, so a lower Bench makes stages easier to reach. Hover any Bench number to see its full calculation (`rolls × target − flat component = Bench`). Lv 88 Epic ignores flats.
 
 **Benchmarks** are cumulative targets, `rolls at stage × target per roll`:
 
@@ -77,18 +77,18 @@ Every substat on the gear can be the **source** — percentage stats and flat AT
 
 **Targets** are empty percentage stats (ATK / HP / DEF / EFF / ER), SPD, Crit Damage, **Crit Chance** (Greater 2–4, worth 6.40 pts at Lv 85), and flat ATK / HP / DEF not already on the gear. A same-stat mod keeps the higher of the old and new values. Only **one** conversion is projected per gear.
 
-The tab does its own **live calculation at the gear's current enhancement stage**: gear score, remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a flat target scores **0 points** but adds a flat, lowering the Bench by one Target/roll (e.g. `Bench 54.72 → 48.64 after mod`). Reachability on the Calculator tab stays raw, so these gem results are shown only here. Beside the calculation, the tab shows one **benchmark reachability table per conversion type that is actually possible** for the current gear and stage:
+The tab does its own **live calculation at the gear's current enhancement stage**: gear score, remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a flat target scores **0 points** but adds a flat, lowering the Bench by one Target/roll when no flat was present before (e.g. `Bench 54.72 → 48.64 after mod`). Reachability on the Calculator tab stays raw, so these gem results are shown only here. Beside the calculation, the tab shows one **benchmark reachability table per conversion type that is actually possible** for the current gear and stage:
 
-1. **Flat stat → %** — the flat is removed, so its one Target/roll Bench reduction is added back, and the new stat's max points are added to the score.
-2. **% → Flat stat** — a flat is added, so the Bench drops by one Target/roll and the source's score points are removed.
-3. **% → %** (or flat → flat) — the Bench is unchanged; only positive score gains are shown (flat → flat has no gain and is omitted).
+1. **Flat stat → %** — the flat is removed, so its one Target/roll Bench reduction is added back only when it was the last flat; the new stat's max points are added to the score.
+2. **% → Flat stat** — a flat is added, so the Bench drops by one Target/roll only when no flat was present before; the source's score points are removed.
+3. **% → %** (or flat → flat) — the Bench is unchanged; only positive score gains are shown (flat → flat has no gain and is omitted). Adding another flat when one already exists also leaves the Bench unchanged.
 
 Each table uses the same Stage / Rolls / Bench / Best case / Result columns as the Calculator tab, with its own conversion flow and note. The Calculator tab remains raw — these conversion tables are shown only here.
 
 ```
 gem points      = highest (new points − old points) over eligible sources and targets, floored at zero
 projected score = current gear score + gem points
-flat conversion = 0 score points, Bench − Target / roll
+flat conversion = 0 score points, Bench − Target / roll only for the first flat
 ```
 
 All calculations use full precision — scoring weights are exact fractions (`8/5`, `8/7`, `10/9`, `5/3`, `5/4`) — and rounding happens only when numbers are displayed.

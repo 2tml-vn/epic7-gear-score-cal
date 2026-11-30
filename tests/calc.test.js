@@ -282,7 +282,7 @@ test("flat count is clamped to an integer from 0 to 3", () => {
   assert.equal(normalizeFlatCount("3"), 3);
 });
 
-test("flat adjustment is one target per roll and never changes the score", () => {
+test("flat adjustment counts one base roll and never changes the score", () => {
   const p85 = getProfile(85);
   const p88 = getProfile(88);
   const stats = Object.assign(blankStats(), { atk: 8, spd: 4 });
@@ -291,17 +291,17 @@ test("flat adjustment is one target per roll and never changes the score", () =>
 
   assert.equal(resolveFlatAdjustment(p85, 0), 0);
   assert.equal(round2(resolveFlatAdjustment(p85, 1)), 6.08);
-  assert.equal(round2(resolveFlatAdjustment(p85, 2)), 12.16);
-  assert.equal(round2(resolveFlatAdjustment(p85, 3)), 18.24);
+  assert.equal(round2(resolveFlatAdjustment(p85, 2)), 6.08);
+  assert.equal(round2(resolveFlatAdjustment(p85, 3)), 6.08);
 
   // Invalid overrides fall back to the Lv85 default of 6.08.
-  assert.equal(round2(resolveFlatAdjustment(p85, 2, 0)), 12.16);
-  assert.equal(round2(resolveFlatAdjustment(p85, 2, -3)), 12.16);
+  assert.equal(round2(resolveFlatAdjustment(p85, 2, 0)), 6.08);
+  assert.equal(round2(resolveFlatAdjustment(p85, 2, -3)), 6.08);
 
-  // A custom Target / roll scales every flat roll.
+  // A custom Target / roll scales the single counted base roll.
   assert.equal(resolveFlatAdjustment(p85, 1, 7), 7);
-  assert.equal(resolveFlatAdjustment(p85, 2, 7), 14);
-  assert.equal(resolveFlatAdjustment(p85, 3, 7), 21);
+  assert.equal(resolveFlatAdjustment(p85, 2, 7), 7);
+  assert.equal(resolveFlatAdjustment(p85, 3, 7), 7);
 
   // Lv88 Epic ignores flats entirely.
   assert.equal(resolveFlatAdjustment(p88, 3, 8.04), 0);
@@ -312,12 +312,12 @@ test("flat adjustment lowers the Bench column and changes the verdict", () => {
   const stats = Object.assign(blankStats(), { atk: 10 }); // score 10, unaffected by flats
   const score = computeScore(p, stats);
   assert.equal(score.total, 10);
-  assert.equal(round2(resolveFlatAdjustment(p, 2)), 12.16);
+  assert.equal(round2(resolveFlatAdjustment(p, 2)), 6.08);
 
   const flat = buildReachability(p, 0, score.total, true, undefined, 2);
   assert.deepEqual(
     flat.map((row) => round2(row.benchmark)),
-    [12.16, 18.24, 24.32, 30.4, 36.48, 42.56]
+    [18.24, 24.32, 30.4, 36.48, 42.56, 48.64]
   );
 
   // Best case is unchanged by flats: 10 + 5 × 8 = 50.
@@ -327,12 +327,12 @@ test("flat adjustment lowers the Bench column and changes the verdict", () => {
   assert.equal(unchanged[5].reachable, false); // 50 < 54.72
 
   assert.equal(flat[5].bestCase, 50);
-  assert.equal(flat[5].reachable, true); // 50 ≥ 42.56
+  assert.equal(flat[5].reachable, true); // 50 ≥ 48.64
   assert.equal(flat[5].state, "reachable");
 
   // Past stages show the reduced Bench too.
   const past = buildReachability(p, 9, score.total, true, undefined, 2);
-  assert.equal(round2(past[0].benchmark), 12.16);
+  assert.equal(round2(past[0].benchmark), 18.24);
   assert.equal(past[0].state, "past");
 
   // A gear with no flats keeps the original benchmark table.
@@ -367,7 +367,7 @@ test("flats lower the Bench but never add gem points to best-case", () => {
     def: { present: true, good: false },
   });
   const rows = buildReachability(p, 0, 14, true, undefined, 2, { atk: 0, hp: 1, def: 0 }, flats);
-  assert.equal(round2(rows[5].benchmark), 36.48);
+  assert.equal(round2(rows[5].benchmark), 42.56); // 54.72 − (1 base + 1 good roll)
   assert.equal(rows[5].bestCase, 54); // 14 + 5*8, no gem component
   assert.ok(rows.every((row) => row.gemPoints === undefined));
 });
@@ -500,7 +500,7 @@ test("base roll always counts; added rolls only count on good flats", () => {
     hp: { present: true, good: true },
     def: { present: true, good: false },
   });
-  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, { atk: 0, hp: 1, def: 2 }, both)), 18.24);
+  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, { atk: 0, hp: 1, def: 2 }, both)), 12.16);
 
   // The editable Target / roll scales the counting rolls.
   assert.equal(resolveFlatAdjustment(p, 1, 7, { atk: 0, hp: 1, def: 0 }, good), 14);
@@ -509,7 +509,7 @@ test("base roll always counts; added rolls only count on good flats", () => {
   assert.equal(resolveFlatAdjustment(getProfile(88), 1, undefined, { atk: 0, hp: 2, def: 0 }, good), 0);
 });
 
-test("flat breakdown lists each flat and lowers the Bench", () => {
+test("flat breakdown lists only the counted flat and lowers the Bench", () => {
   const p = getProfile(85);
   const flats = normalizeFlats({
     hp: { present: true, good: true },
@@ -518,19 +518,17 @@ test("flat breakdown lists each flat and lowers the Bench", () => {
   const rolls = { atk: 0, hp: 1, def: 0 };
   const parts = calc.flatAdjustmentParts(p, flats, rolls, undefined);
 
-  assert.deepEqual(parts.map((part) => part.key), ["hp", "def"]);
+  assert.deepEqual(parts.map((part) => part.key), ["hp"]);
   assert.equal(parts[0].label, "Flat HP base roll + 1 added roll");
   assert.equal(round2(parts[0].points), 12.16);
-  assert.equal(parts[1].label, "Flat DEF base roll");
-  assert.equal(round2(parts[1].points), 6.08);
   assert.equal(calc.flatAdjustmentParts(getProfile(88), flats, rolls).length, 0);
 
-  assert.equal(round2(resolveFlatAdjustment(p, countPresentFlats(flats), undefined, rolls, flats)), 18.24);
+  assert.equal(round2(resolveFlatAdjustment(p, countPresentFlats(flats), undefined, rolls, flats)), 12.16);
   const rows = buildReachability(p, 0, 0, true, undefined, countPresentFlats(flats), rolls, flats);
-  assert.equal(round2(rows[5].benchmark), 36.48); // 54.72 − 18.24
+  assert.equal(round2(rows[5].benchmark), 42.56); // 54.72 − 12.16
   assert.deepEqual(
     rows.map((row) => round2(row.benchmark)),
-    [6.08, 12.16, 18.24, 24.32, 30.4, 36.48]
+    [12.16, 18.24, 24.32, 30.4, 36.48, 42.56]
   );
 });
 
@@ -613,8 +611,9 @@ test("modConversions describes the three conversion categories", () => {
   assert.equal(flatToPct.scoreDelta, 8);
 
   const pctToFlat = out.find(function (c) { return c.key === "pctToFlat"; });
-  assert.equal(pctToFlat.benchDelta, -6.08); // flat added -> Bench drops
+  assert.equal(pctToFlat.benchDelta, 0); // a flat is already present -> Bench unchanged
   assert.equal(pctToFlat.scoreDelta, -4); // source points removed
+  assert.ok(pctToFlat.detail.startsWith("Bench unchanged"));
 
   const same = out.find(function (c) { return c.key === "sameType"; });
   assert.equal(same.benchDelta, 0);
@@ -647,5 +646,73 @@ test("substat slot overflow is reported but does not block scoring", () => {
   // The score is still calculated with an invalid combination; the adjustment
   // is reported rather than blocking it.
   assert.equal(computeScore(getProfile(85), threeBase).total, 15);
-  assert.equal(round2(resolveFlatAdjustment(getProfile(85), 3)), 18.24);
+  assert.equal(round2(resolveFlatAdjustment(getProfile(85), 3)), 6.08);
+});
+
+test("only one flat base roll counts; Good picks the flat and keeps its added rolls", () => {
+  const p = getProfile(85);
+  const goodFirst = normalizeFlats({
+    atk: { present: true, good: true },
+    hp: { present: true, good: false },
+    def: { present: true, good: false },
+  });
+  const rolls = { atk: 2, hp: 5, def: 3 };
+  assert.equal(calc.countedFlatKey(goodFirst), "atk");
+  assert.equal(round2(resolveFlatAdjustment(p, 3, undefined, rolls, goodFirst)), 18.24);
+  const parts = calc.flatAdjustmentParts(p, goodFirst, rolls, undefined);
+  assert.deepEqual(parts.map((part) => part.key), ["atk"]);
+  assert.equal(parts[0].label, "Flat ATK base roll + 2 added rolls");
+  assert.equal(round2(parts[0].points), 18.24);
+  const rows = buildReachability(p, 0, 0, true, undefined, 3, rolls, goodFirst);
+  assert.equal(round2(rows[5].benchmark), 36.48); // 54.72 − 18.24
+
+  // With no Good, the first present flat counts; other flats' rolls do not.
+  const noGood = normalizeFlats({
+    hp: { present: true, good: false },
+    def: { present: true, good: false },
+  });
+  const otherRolls = { atk: 0, hp: 5, def: 5 };
+  assert.equal(calc.countedFlatKey(noGood), "hp");
+  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, otherRolls, noGood)), 6.08);
+  assert.equal(calc.flatAdjustmentParts(p, noGood, otherRolls, undefined)[0].label, "Flat HP base roll");
+
+  // Even a malformed state with two Good flats counts only the first one.
+  const twoGood = {
+    atk: { present: true, good: true },
+    hp: { present: true, good: true },
+    def: { present: false, good: false },
+  };
+  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, { atk: 1, hp: 3, def: 0 }, twoGood)), 12.16);
+
+  // Legacy flat count without per-stat state still counts exactly one.
+  assert.equal(calc.countedFlatKey(null, 2), "atk");
+  assert.equal(calc.countedFlatKey(), null);
+});
+
+test("mod gem Bench deltas only fire when flat presence changes", () => {
+  const p = getProfile(85);
+  const stats = Object.assign(blankStats(), { atk: 4 });
+  const twoFlats = normalizeFlats({
+    hp: { present: true, good: false },
+    def: { present: true, good: false },
+  });
+  const conv = modConversions(p, stats, blankRolls(), twoFlats, blankFlatRolls(), 0);
+  assert.equal(conv.find((c) => c.key === "flatToPct").benchDelta, 0); // another flat remains
+  assert.equal(conv.find((c) => c.key === "pctToFlat").benchDelta, 0); // a flat is already present
+
+  // Removing the last flat restores one Target/roll; adding the first drops it.
+  const oneFlat = normalizeFlats({ hp: { present: true, good: false } });
+  assert.equal(
+    modConversions(p, stats, blankRolls(), oneFlat, blankFlatRolls(), 0)
+      .find((c) => c.key === "flatToPct").benchDelta,
+    6.08
+  );
+  assert.equal(
+    modConversions(p, stats, blankRolls(), normalizeFlats(), blankFlatRolls(), 0)
+      .find((c) => c.key === "pctToFlat").benchDelta,
+    -6.08
+  );
+
+  // The live flat conversion is not offered when a flat is already on the gear.
+  assert.equal(bestGreaterModGain("any", p, stats, blankRolls(), 0, oneFlat, blankFlatRolls()).flat, null);
 });
