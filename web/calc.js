@@ -208,8 +208,8 @@
 
   // Per-stat flat state: { atk: { present, good }, hp: {...}, def: {...} }.
   // "good" is only meaningful when the flat is present, and at most one flat
-  // can be good. One flat's base roll lowers the Bench, and added rolls count
-  // only on the good flat.
+  // can be good. Only a good flat's base roll lowers the Bench, and added rolls
+  // count only on that flat.
   function countPresentFlats(flats) {
     return FLAT_STAT_KEYS.filter(function (key) {
       return Boolean(flats && flats[key] && flats[key].present);
@@ -233,17 +233,10 @@
     }) || null;
   }
 
-  // Only one flat's base roll lowers the Bench: the good flat when one is
-  // marked, otherwise the first present flat in ATK / HP / DEF order. All base
-  // rolls are equivalent, so the choice only affects the hover breakdown.
-  function countedFlatKey(flats, flatCount) {
-    const good = goodFlatKey(flats);
-    if (good) return good;
-    const present = FLAT_STAT_KEYS.find(function (key) {
-      return Boolean(flats && flats[key] && flats[key].present);
-    });
-    if (present) return present;
-    return normalizeFlatCount(flatCount) > 0 ? FLAT_STAT_KEYS[0] : null;
+  // Only the flat marked good lowers the Bench. Without a good flat, flats
+  // have no Bench effect; extra unmarked flats never stack on their own.
+  function countedFlatKey(flats) {
+    return goodFlatKey(flats);
   }
 
   function normalizeFlats(flats, legacyFlatCount) {
@@ -347,36 +340,29 @@
   // lower the Bench values, because those rolls cannot contribute a scoring
   // stat.
   //
-  // Only one flat's base roll costs one Target / roll, even when several flats
-  // are present: the good flat's base roll when one is marked, otherwise the
-  // first present flat. Added rolls count only on the good flat. There is no
-  // separate max-roll (8-point) cost.
+  // Only a flat marked good costs one Target / roll for its base roll, plus
+  // one more for every roll added into it. Unmarked flats and their rolls do
+  // not change the Bench. There is no separate max-roll (8-point) cost.
   function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats) {
     if (!profile || profile.level !== 85) return 0;
-    const key = countedFlatKey(flats, flatCount);
+    const key = countedFlatKey(flats);
     if (!key) return 0;
-    let extra = 0;
-    const entry = flats && flats[key];
-    if (entry && entry.good) {
-      const n = Number(flatRolls && flatRolls[key]);
-      if (Number.isFinite(n) && n > 0) extra = Math.floor(n);
-    }
+    const n = Number(flatRolls && flatRolls[key]);
+    const extra = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
     return (1 + extra) * resolvePerRoll(profile, perRoll);
   }
 
-  // The single counted component for the Bench hover breakdown.
+  // The good flat's single component for the Bench hover breakdown.
   function flatAdjustmentParts(profile, flats, flatRolls, perRoll) {
     if (!profile || profile.level !== 85) return [];
     const key = countedFlatKey(flats);
     if (!key) return [];
     const target = resolvePerRoll(profile, perRoll);
     const n = Number(flatRolls && flatRolls[key]);
-    const rolled = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-    const good = Boolean(flats && flats[key] && flats[key].good);
-    const added = good ? rolled : 0;
+    const added = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
     return [{
       key: key,
-      good: good,
+      good: true,
       label: FLAT_LABELS[key] + " " + (added
         ? "base roll + " + added + " added " + (added === 1 ? "roll" : "rolls")
         : "base roll"),
@@ -502,10 +488,11 @@
       });
     });
 
-    // Adding the first flat lowers the Bench by one Target/roll. Further flats
-    // add nothing, so skip it; flat -> flat has no gain either.
+    // A mod conversion that adds a flat always lowers the Bench by one
+    // Target/roll, even when flats are already present. Flat -> flat has no
+    // gain, so it is skipped here.
     let bestFlat = null;
-    if (mode === "any" && !countPresentFlats(flatValues)) {
+    if (mode === "any") {
       sources.forEach(function (source) {
         if (source.isFlat || !emptyFlats.length) return;
         if (bestFlat) return;
@@ -544,10 +531,10 @@
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
     const target = resolvePerRoll(profile, perRoll);
-    const flatCount = countPresentFlats(flatValues);
-    // Only crossing none <-> one flat changes the Bench; extra flats do not.
-    const removeDelta = flatCount === 1 ? target : 0;
-    const addDelta = flatCount === 0 ? -target : 0;
+    const goodKey = goodFlatKey(flatValues);
+    // Adding a flat always lowers the Bench by one Target/roll. Removing one
+    // restores that only when the converted-away flat is marked good.
+    const addDelta = -target;
 
     const pctSources = STATS.filter(function (stat) {
       const rolls = Array.isArray(added[stat.key]) ? added[stat.key] : [];
@@ -568,6 +555,13 @@
     }).map(function (key) {
       return { key: key, label: FLAT_LABELS[key], points: 0 };
     });
+    // Prefer the good flat as the source so converting it away restores its
+    // Bench reduction; converting a non-good flat leaves the Bench unchanged.
+    const goodIndex = flatSources.findIndex(function (source) { return source.key === goodKey; });
+    if (goodIndex > 0) {
+      flatSources.unshift(flatSources.splice(goodIndex, 1)[0]);
+    }
+    const removeDelta = flatSources.length && flatSources[0].key === goodKey ? target : 0;
     const emptyStats = STATS.filter(function (stat) {
       return Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0;
     }).map(function (stat) {
@@ -593,7 +587,7 @@
     const out = [];
 
     // A flat becomes a scoring stat: its Bench reduction is added back only
-    // when it was the last flat, and the new stat's max points are gained.
+    // when it is the good flat, and the new stat's max points are gained.
     if (flatSources.length && emptyStats.length) {
       let bestTarget = emptyStats[0];
       emptyStats.forEach(function (stat) {
@@ -608,13 +602,13 @@
         benchDelta: removeDelta,
         bestCaseBonus: 0,
         detail: (removeDelta
-          ? "Bench +" + fmt(removeDelta) + " (flat removed) · "
+          ? "Bench +" + fmt(removeDelta) + " (good flat removed) · "
           : "Bench unchanged · ") + "+" + fmt(bestTarget.points) + " pts",
       });
     }
 
-    // A scoring stat becomes a flat: the Bench drops by one Target/roll only
-    // when it is the first flat, and the source's score points disappear.
+    // A scoring stat becomes a flat: the Bench always drops by one Target/roll
+    // for the added flat, and the source's score points disappear.
     if (pctSources.length && absentFlats.length) {
       let source = pctSources[0];
       pctSources.forEach(function (stat) {
@@ -628,9 +622,7 @@
         scoreDelta: -source.points,
         benchDelta: addDelta,
         bestCaseBonus: 0,
-        detail: (addDelta
-          ? "Bench −" + fmt(target) + " (flat added) · "
-          : "Bench unchanged · ") + "−" + fmt(source.points) + " pts",
+        detail: "Bench −" + fmt(target) + " (flat added) · −" + fmt(source.points) + " pts",
       });
     }
 
