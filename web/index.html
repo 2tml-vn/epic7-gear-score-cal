@@ -206,7 +206,7 @@
                     <tr><td>SPD</td><td>2.000</td><td>2.000</td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>Crit Chance %</td><td>1.600 <span class="muted">(8/5)</span></td><td>1.667 <span class="muted">(5/3)</span></td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>Crit Damage %</td><td>1.143 <span class="muted">(8/7)</span></td><td>1.250 <span class="muted">(5/4)</span></td><td>8.00</td><td>10.00</td></tr>
-                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: lowers Bench, not the gear score — one Target / roll for each flat's base roll, plus added rolls only on a Good flat</td></tr>
+                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: lowers Bench, not gear score — Good: base roll + added rolls; Fine: base roll only; none: no effect</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -251,10 +251,10 @@
                 <li><strong>Reachability</strong> = current score + remaining rolls × max roll value ≥ benchmark.</li>
                 <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 6.0857 ≈ 6.08</code>.</li>
                 <li>The Lv 88 target of 8.04 is the calibrated 10-point-system average per roll.</li>
-                <li>Main stats and set bonuses are not part of the score. On Lv 85, a flat lowers the Bench values but never the gear score only when it is marked <strong>Good</strong>: its base roll costs one target per roll (default 6.08), plus one more for every roll added into that flat. Unmarked flats have no Bench effect. Lv 88 ignores flats.</li>
-                <li>Examples with the default target: a Good flat with no added rolls lowers Bench by 6.08, with one added roll by 12.16, with two by 18.24. Hover any Bench number for its full calculation.</li>
-                <li>At most one flat can be <strong>Good</strong>; marking it decides which flat's base roll and added rolls count toward the Bench.</li>
-                <li>A roll can land on a present flat stat: it uses one of the nine rolls but adds no score. A mod conversion that turns a % stat into a flat always lowers Bench by one Target/roll, even when another flat is already present; converting away the Good flat adds that reduction back.</li>
+                <li>Main stats and set bonuses are not part of the score. On Lv 85, a flat lowers the Bench values but never the gear score only when marked: <strong>Good</strong> counts its base roll (one Target/roll, default 6.08) plus one more for every roll added into that flat; <strong>Fine</strong> counts only its base roll, so added rolls lower the Bench no further. Unmarked (<strong>none</strong>) flats have no Bench effect. Lv 88 ignores flats.</li>
+                <li>Examples with the default target: a Good flat with no added rolls lowers Bench by 6.08, with one added roll by 12.16, with two by 18.24; a Fine flat lowers it by 6.08 no matter how many rolls land on it. Hover any Bench number for its full calculation.</li>
+                <li>Each flat has its own category — none, Good or Fine — and marked flats stack: Good ATK and Fine HP lower the Bench by two Target/rolls before added rolls.</li>
+                <li>A roll can land on a present flat stat: it uses one of the nine rolls but adds no score. A mod conversion that turns a % stat into a flat always lowers Bench by one Target/roll, even when another flat is already present; converting away a Good or Fine flat adds that reduction back.</li>
               </ul>
             </article>
 

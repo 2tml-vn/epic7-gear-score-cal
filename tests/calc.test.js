@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const calc = require("../web/calc.js");
 
-const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, modConversions, deriveFromSlots, normalizeFlatCount, normalizeFlats, normalizeFlatRolls, countFlatRolls, countPresentFlats, countGoodFlats, countBadFlats, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, FLAT_STAT_KEYS, round2 } = calc;
+const { getProfile, rollsAt, totalRolls, computeScore, rollOptions, effectiveStats, countPlusThree, effectiveStage, buildBenchmarkTable, buildReachability, bestGreaterModGain, modConversions, deriveFromSlots, normalizeFlatCount, normalizeFlats, normalizeFlatRolls, countFlatRolls, countPresentFlats, countGoodFlats, countFineFlats, countMarkedFlats, countBadFlats, countedFlatKeys, flatCategory, resolveFlatAdjustment, substatOverflow, GREATER_MOD_MAX, GREATER_MOD_RANGE, FLAT_STAT_KEYS, FLAT_CATEGORIES, round2 } = calc;
 
 function benchmarks(profile, perRoll) {
   return buildBenchmarkTable(profile, perRoll).map((row) => round2(row.benchmark));
@@ -453,46 +453,59 @@ test("a flat counts as a destination for remaining rolls", () => {
   assert.equal(bestGreaterModGain("any", p, stats, blankRolls(), 3), null);
 });
 
-test("flat state is tracked per stat, with good only meaningful when present", () => {
+test("flat state is tracked per stat, with category only meaningful when present", () => {
   const flats = normalizeFlats();
   assert.deepEqual(FLAT_STAT_KEYS, ["atk", "hp", "def"]);
+  assert.deepEqual(FLAT_CATEGORIES, ["none", "good", "fine"]);
   assert.equal(countPresentFlats(flats), 0);
   assert.equal(countGoodFlats(flats), 0);
+  assert.equal(countFineFlats(flats), 0);
+  assert.equal(countMarkedFlats(flats), 0);
 
   flats.hp.present = true;
-  flats.hp.good = true;
-  flats.def.present = true; // bad flat
+  flats.hp.category = "good";
+  flats.def.present = true; // unmarked flat
   assert.equal(countPresentFlats(flats), 2);
   assert.equal(countGoodFlats(flats), 1);
+  assert.equal(countFineFlats(flats), 0);
+  assert.equal(countMarkedFlats(flats), 1);
   assert.equal(countBadFlats(flats), 1);
+  assert.deepEqual(countedFlatKeys(flats), ["hp"]);
   assert.equal(calc.FLAT_LABELS.hp, "Flat HP");
 
-  // "good" on an absent flat never counts.
-  flats.atk.good = true;
-  assert.equal(countGoodFlats(flats), 1);
+  // A category on an absent flat never counts.
+  flats.atk.category = "fine";
+  assert.equal(countFineFlats(flats), 0);
+  assert.deepEqual(countedFlatKeys(flats), ["hp"]);
 });
 
-test("legacy flat count migrates to absent flats with no good markers", () => {
+test("legacy flat count migrates to unmarked flats; legacy good becomes Good", () => {
   const migrated = normalizeFlats(null, 2);
   assert.deepEqual(migrated, {
-    atk: { present: true, good: false },
-    hp: { present: true, good: false },
-    def: { present: false, good: false },
+    atk: { present: true, category: "none" },
+    hp: { present: true, category: "none" },
+    def: { present: false, category: "none" },
   });
 
-  // A saved per-stat payload wins over the legacy count. Only one flat can be
-  // good — the first in ATK / HP / DEF order is kept.
+  // A saved per-stat payload wins over the legacy count. A legacy `good: true`
+  // becomes "good"; multiple flats may now be marked independently.
   const saved = normalizeFlats({
     atk: { present: true, good: true },
-    def: { present: true, good: true },
+    def: { present: true, category: "fine" },
   }, 1);
-  assert.equal(saved.atk.good, true);
+  assert.equal(saved.atk.category, "good");
   assert.equal(saved.hp.present, false);
-  assert.equal(saved.hp.good, false);
+  assert.equal(saved.hp.category, "none");
   assert.equal(saved.def.present, true);
-  assert.equal(saved.def.good, false);
+  assert.equal(saved.def.category, "fine");
   assert.equal(calc.goodFlatKey(saved), "atk");
+  assert.deepEqual(countedFlatKeys(saved), ["atk", "def"]);
   assert.equal(calc.goodFlatKey(normalizeFlats()), null);
+  assert.deepEqual(countedFlatKeys(null), []);
+  assert.deepEqual(countedFlatKeys(), []);
+
+  // An explicit "none" wins over a stale legacy flag.
+  assert.equal(flatCategory({ present: true, category: "none", good: true }), "none");
 });
 
 test("flat rolls are counted per flat and never affect the score", () => {
@@ -527,26 +540,32 @@ test("only a good flat's base roll and added rolls count", () => {
   assert.equal(resolveFlatAdjustment(getProfile(88), 1, undefined, { atk: 0, hp: 2, def: 0 }, good), 0);
 });
 
-test("flat breakdown lists only the counted flat and lowers the Bench", () => {
+test("flat breakdown lists one component per marked flat and lowers the Bench", () => {
   const p = getProfile(85);
   const flats = normalizeFlats({
-    hp: { present: true, good: true },
-    def: { present: true, good: false },
+    hp: { present: true, category: "good" },
+    def: { present: true, category: "fine" },
   });
-  const rolls = { atk: 0, hp: 1, def: 0 };
+  const rolls = { atk: 0, hp: 1, def: 2 };
   const parts = calc.flatAdjustmentParts(p, flats, rolls, undefined);
 
-  assert.deepEqual(parts.map((part) => part.key), ["hp"]);
-  assert.equal(parts[0].label, "Flat HP base roll + 1 added roll");
+  assert.deepEqual(parts.map((part) => part.key), ["hp", "def"]);
+  assert.deepEqual(parts.map((part) => part.category), ["good", "fine"]);
+  assert.equal(parts[0].label, "Flat HP (Good) base roll + 1 added roll");
   assert.equal(round2(parts[0].points), 12.16);
+  assert.equal(parts[1].label, "Flat DEF (Fine) base roll only");
+  assert.equal(round2(parts[1].points), 6.08);
+  assert.equal(parts[1].added, 0);
   assert.equal(calc.flatAdjustmentParts(getProfile(88), flats, rolls).length, 0);
 
-  assert.equal(round2(resolveFlatAdjustment(p, countPresentFlats(flats), undefined, rolls, flats)), 12.16);
+  const adjustment = resolveFlatAdjustment(p, countPresentFlats(flats), undefined, rolls, flats);
+  assert.equal(round2(adjustment), 18.24);
+  assert.equal(round2(parts.reduce((sum, part) => sum + part.points, 0)), round2(adjustment));
   const rows = buildReachability(p, 0, 0, true, undefined, countPresentFlats(flats), rolls, flats);
-  assert.equal(round2(rows[5].benchmark), 42.56); // 54.72 − 12.16
+  assert.equal(round2(rows[5].benchmark), 36.48); // 54.72 − 18.24
   assert.deepEqual(
     rows.map((row) => round2(row.benchmark)),
-    [12.16, 18.24, 24.32, 30.4, 36.48, 42.56]
+    [6.08, 12.16, 18.24, 24.32, 30.4, 36.48]
   );
 });
 
@@ -572,6 +591,30 @@ test("added rolls lower Bench only on a good flat", () => {
   assert.ok(rows.every((row) => row.gemPoints === undefined));
 });
 
+test("a Fine flat counts only its base roll, no matter how many rolls land on it", () => {
+  const p = getProfile(85);
+  const fine = normalizeFlats({ hp: { present: true, category: "fine" } });
+  const none = normalizeFlats({ hp: { present: true, category: "none" } });
+  const flatten = (flats, rolls) =>
+    buildReachability(p, 0, 0, true, undefined, 1, rolls, flats).map((row) => round2(row.benchmark));
+  const fineLine = [18.24, 24.32, 30.4, 36.48, 42.56, 48.64];
+  const baseline = [24.32, 30.4, 36.48, 42.56, 48.64, 54.72];
+
+  assert.deepEqual(flatten(fine, blankFlatRolls()), fineLine);
+  assert.deepEqual(flatten(fine, { atk: 0, hp: 1, def: 0 }), fineLine);
+  assert.deepEqual(flatten(fine, { atk: 0, hp: 4, def: 0 }), fineLine);
+  assert.equal(round2(resolveFlatAdjustment(p, 1, 7, { atk: 0, hp: 2, def: 0 }, fine)), 7);
+  assert.equal(resolveFlatAdjustment(getProfile(88), 1, undefined, { atk: 0, hp: 2, def: 0 }, fine), 0);
+
+  // An unmarked flat leaves the Bench alone even with added rolls.
+  assert.deepEqual(flatten(none, { atk: 0, hp: 4, def: 0 }), baseline);
+
+  // The projection is raw: best-case never contains a gem component.
+  const rows = buildReachability(p, 0, 14, true, undefined, 1, blankFlatRolls(), fine);
+  assert.equal(rows[5].bestCase, 54); // 14 + 5*8
+  assert.ok(rows.every((row) => row.gemPoints === undefined));
+});
+
 test("deriveFromSlots maps four ordered slots to calculation inputs", () => {
   const d = deriveFromSlots([
     { kind: "pct", key: "atk", value: "6", rolls: ["4", "5"], good: false },
@@ -581,11 +624,29 @@ test("deriveFromSlots maps four ordered slots to calculation inputs", () => {
   ]);
   assert.equal(d.stats.atk, "6");
   assert.deepEqual(d.plusThree.atk, ["4", "5"]);
-  assert.deepEqual(d.flats.hp, { present: true, good: true });
+  assert.deepEqual(d.flats.hp, { present: true, category: "good" });
+  assert.equal(d.slots[1].category, "good");
+  assert.equal(d.slots[0].category, "none");
   assert.equal(d.flatRolls.hp, 1);
   assert.equal(d.stats.spd, "3");
   assert.equal(d.slots.length, 4);
   assert.equal(calc.deriveFromSlots().slots.length, 4);
+});
+
+test("deriveFromSlots carries the Fine category and ignores it on percentage stats", () => {
+  const d = deriveFromSlots([
+    { kind: "flat", key: "def", value: "", rolls: ["flat", "flat"], category: "fine" },
+    { kind: "flat", key: "hp", value: "", rolls: [], category: "good" },
+    { kind: "pct", key: "atk", value: "4", rolls: [], category: "fine" },
+    { kind: "", key: "", value: "", rolls: [] },
+  ]);
+  assert.equal(d.flats.def.category, "fine");
+  assert.equal(d.slots[0].category, "fine");
+  assert.equal(d.flatRolls.def, 2);
+  assert.equal(d.flats.hp.category, "good");
+  assert.equal(d.slots[1].category, "good");
+  assert.equal(d.slots[2].category, "none"); // only flats carry a category
+  assert.deepEqual(countedFlatKeys(d.flats), ["hp", "def"]);
 });
 
 test("Lv88 score stacks added rolls into the base value", () => {
@@ -670,49 +731,54 @@ test("substat slot overflow is reported but does not block scoring", () => {
   assert.equal(resolveFlatAdjustment(getProfile(85), 3), 0); // no Good marker
 });
 
-test("Good picks the only flat that counts and keeps its added rolls", () => {
+test("Good and Fine flats each count; added rolls count only on Good", () => {
   const p = getProfile(85);
-  const goodFirst = normalizeFlats({
-    atk: { present: true, good: true },
-    hp: { present: true, good: false },
-    def: { present: true, good: false },
+  const mixed = normalizeFlats({
+    atk: { present: true, category: "good" },
+    hp: { present: true, category: "fine" },
+    def: { present: true, category: "none" },
   });
   const rolls = { atk: 2, hp: 5, def: 3 };
-  assert.equal(calc.countedFlatKey(goodFirst), "atk");
-  assert.equal(round2(resolveFlatAdjustment(p, 3, undefined, rolls, goodFirst)), 18.24);
-  const parts = calc.flatAdjustmentParts(p, goodFirst, rolls, undefined);
-  assert.deepEqual(parts.map((part) => part.key), ["atk"]);
-  assert.equal(parts[0].label, "Flat ATK base roll + 2 added rolls");
+  assert.equal(calc.goodFlatKey(mixed), "atk");
+  assert.deepEqual(countedFlatKeys(mixed), ["atk", "hp"]);
+  // Good: (1 + 2) × 6.08 = 18.24; Fine: 1 × 6.08 = 6.08 -> 24.32 total.
+  assert.equal(round2(resolveFlatAdjustment(p, 3, undefined, rolls, mixed)), 24.32);
+  const parts = calc.flatAdjustmentParts(p, mixed, rolls, undefined);
+  assert.deepEqual(parts.map((part) => part.key), ["atk", "hp"]);
   assert.equal(round2(parts[0].points), 18.24);
-  const rows = buildReachability(p, 0, 0, true, undefined, 3, rolls, goodFirst);
-  assert.equal(round2(rows[5].benchmark), 36.48); // 54.72 − 18.24
+  assert.equal(round2(parts[1].points), 6.08);
+  const rows = buildReachability(p, 0, 0, true, undefined, 3, rolls, mixed);
+  assert.equal(round2(rows[5].benchmark), 30.4); // 54.72 − 24.32
 
-  // With no Good, no flat contributes and the Bench stays at its baseline.
-  const noGood = normalizeFlats({
-    hp: { present: true, good: false },
-    def: { present: true, good: false },
+  // Two Fine flats stack at one Target / roll each, regardless of added rolls.
+  const twoFine = normalizeFlats({
+    atk: { present: true, category: "fine" },
+    hp: { present: true, category: "fine" },
+  });
+  assert.deepEqual(countedFlatKeys(twoFine), ["atk", "hp"]);
+  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, { atk: 1, hp: 9, def: 0 }, twoFine)), 12.16);
+
+  // Two Good flats both count their own added rolls.
+  const twoGood = normalizeFlats({
+    atk: { present: true, category: "good" },
+    hp: { present: true, category: "good" },
+  });
+  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, { atk: 1, hp: 3, def: 0 }, twoGood)), 36.48);
+
+  // With no marked flats, nothing contributes and the Bench stays at baseline.
+  const none = normalizeFlats({
+    hp: { present: true, category: "none" },
+    def: { present: true, category: "none" },
   });
   const otherRolls = { atk: 0, hp: 5, def: 5 };
-  assert.equal(calc.countedFlatKey(noGood), null);
-  assert.equal(resolveFlatAdjustment(p, 2, undefined, otherRolls, noGood), 0);
-  assert.deepEqual(calc.flatAdjustmentParts(p, noGood, otherRolls, undefined), []);
+  assert.deepEqual(countedFlatKeys(none), []);
+  assert.equal(resolveFlatAdjustment(p, 2, undefined, otherRolls, none), 0);
+  assert.deepEqual(calc.flatAdjustmentParts(p, none, otherRolls, undefined), []);
   assert.deepEqual(
-    buildReachability(p, 0, 0, true, undefined, 2, otherRolls, noGood)
+    buildReachability(p, 0, 0, true, undefined, 2, otherRolls, none)
       .map((row) => round2(row.benchmark)),
     [24.32, 30.4, 36.48, 42.56, 48.64, 54.72]
   );
-
-  // Even a malformed state with two Good flats counts only the first one.
-  const twoGood = {
-    atk: { present: true, good: true },
-    hp: { present: true, good: true },
-    def: { present: false, good: false },
-  };
-  assert.equal(round2(resolveFlatAdjustment(p, 2, undefined, { atk: 1, hp: 3, def: 0 }, twoGood)), 12.16);
-
-  // Legacy flat counts have no Good marker, so they do not lower the Bench.
-  assert.equal(calc.countedFlatKey(null, 2), null);
-  assert.equal(calc.countedFlatKey(), null);
 });
 
 test("mod gem adds always lower Bench; only removing a good flat restores it", () => {
@@ -747,4 +813,32 @@ test("mod gem adds always lower Bench; only removing a good flat restores it", (
   const gem = bestGreaterModGain("any", p, stats, blankRolls(), 0, oneGood, blankFlatRolls());
   assert.ok(gem.flat);
   assert.equal(gem.flat.benchReduction, 6.08);
+});
+
+test("mod gem restores a Fine flat's base roll and prefers marked sources", () => {
+  const p = getProfile(85);
+  const stats = Object.assign(blankStats(), { atk: 4 });
+  const convFor = (flats) =>
+    modConversions(p, stats, blankRolls(), flats, blankFlatRolls(), 0).find((c) => c.key === "flatToPct");
+
+  const oneFine = normalizeFlats({ hp: { present: true, category: "fine" } });
+  const fineConv = convFor(oneFine);
+  assert.equal(fineConv.benchDelta, 6.08);
+  assert.equal(fineConv.detail, "Bench +6.08 (fine flat removed) · +8.00 pts");
+
+  // A marked flat is preferred as the source over an unmarked one.
+  const mixed = normalizeFlats({
+    atk: { present: true, category: "none" },
+    hp: { present: true, category: "fine" },
+  });
+  assert.equal(convFor(mixed).sourceLabel, "Flat HP");
+  assert.equal(convFor(mixed).benchDelta, 6.08);
+
+  // Good outranks Fine when both are eligible sources.
+  const both = normalizeFlats({
+    atk: { present: true, category: "fine" },
+    hp: { present: true, category: "good" },
+  });
+  assert.equal(convFor(both).sourceLabel, "Flat HP");
+  assert.equal(convFor(both).benchDelta, 6.08);
 });

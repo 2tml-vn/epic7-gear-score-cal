@@ -21,6 +21,7 @@
     modConversions,
     FLAT_STAT_KEYS,
     FLAT_LABELS,
+    normalizeFlatCategory,
     countPresentFlats,
     normalizeFlats,
     normalizeFlatRolls,
@@ -33,7 +34,7 @@
   const STORAGE_KEY = "e7-gear-sheet-v1";
   const SLOT_COUNT = 4;
 
-  const emptySlot = () => ({ kind: "", key: "", value: "", rolls: [], good: false });
+  const emptySlot = () => ({ kind: "", key: "", value: "", rolls: [], category: "none" });
 
   const state = {
     level: 85,
@@ -164,7 +165,9 @@
         'data-role="slot-value" data-slot="' + i + '" aria-label="Custom base value for slot ' + (i + 1) + '">' +
         '<span class="flat-tag-marker" hidden>base roll</span>' +
         '<button class="slot-good" type="button" data-role="slot-good" data-slot="' + i +
-        '" aria-pressed="false" title="Mark this flat as good">Good</button>' +
+        '" aria-pressed="false" title="Good: base roll and added rolls lower every Bench">Good</button>' +
+        '<button class="slot-fine" type="button" data-role="slot-fine" data-slot="' + i +
+        '" aria-pressed="false" title="Fine: only the base roll lowers every Bench">Fine</button>' +
         '<span class="value-projection" hidden></span>' +
         "</div>" +
         '<div class="plus3-list" data-role="slot-rolls" data-slot="' + i + '"></div>' +
@@ -180,7 +183,7 @@
         state.slots[i] = emptySlot();
       }
     });
-    state.slots[index] = { kind: kind, key: key, value: "", rolls: [], good: false };
+    state.slots[index] = { kind: kind, key: key, value: "", rolls: [], category: "none" };
   }
 
   function clearSlot(index) {
@@ -249,18 +252,30 @@
       suffixEl.textContent = stat ? stat.suffix : "";
       const marker = tr.querySelector(".flat-tag-marker");
       const good = tr.querySelector('[data-role="slot-good"]');
+      const fine = tr.querySelector('[data-role="slot-fine"]');
       const projection = tr.querySelector(".value-projection");
+      const category = normalizeFlatCategory(slot.category, slot.good);
 
       base.hidden = !isPct;
       input.hidden = !isPct;
       marker.hidden = !isFlat;
       good.hidden = !isFlat;
-      good.classList.toggle("is-active", Boolean(slot.good));
-      good.setAttribute("aria-pressed", String(Boolean(slot.good)));
-      good.disabled = !isFlat || profile.key !== "epic85";
+      fine.hidden = !isFlat;
+      good.classList.toggle("is-active", category === "good");
+      good.setAttribute("aria-pressed", String(category === "good"));
+      fine.classList.toggle("is-active", category === "fine");
+      fine.setAttribute("aria-pressed", String(category === "fine"));
+      good.disabled = fine.disabled = !isFlat || profile.key !== "epic85";
       good.title = profile.key !== "epic85"
         ? "Flat stats only apply to Lv 85 gear"
-        : slot.good ? "This flat is good" : "Mark this flat as good";
+        : category === "good"
+        ? "Clear the Good marker (back to none)"
+        : "Mark Good: base roll and added rolls lower every Bench";
+      fine.title = profile.key !== "epic85"
+        ? "Flat stats only apply to Lv 85 gear"
+        : category === "fine"
+        ? "Clear the Fine marker (back to none)"
+        : "Mark Fine: only the base roll lowers every Bench";
 
       if (isPct) {
         const sig = profile.key + "|" + slot.key;
@@ -280,17 +295,19 @@
         projection.hidden = true;
       }
 
-      const rowsSig = profile.key + "|" + slot.kind + "|" + slot.key + "|" + slot.rolls.join(",") + "|" + slot.good;
+      const rowsSig = profile.key + "|" + slot.kind + "|" + slot.key + "|" + slot.rolls.join(",") + "|" + category;
       const container = tr.querySelector('[data-role="slot-rolls"]');
       if (chipSignatures[i] !== rowsSig) {
         chipSignatures[i] = rowsSig;
         const options = isPct ? rollOptions(profile, slot.key) : [];
+        const flatTag = category === "good" ? "GOOD" : category === "fine" ? "FINE" : "FLAT";
+        const flatClass = category === "good" ? "" : category === "fine" ? " is-fine" : " is-flat";
         container.innerHTML = slot.rolls
           .map(function (roll, index) {
             if (isFlat) {
               return (
                 '<div class="plus3-chip">' +
-                '<span class="chip-tag">' + (slot.good ? "GOOD" : "FLAT") + "</span>" +
+                '<span class="chip-tag' + flatClass + '">' + flatTag + "</span>" +
                 '<span class="chip-index">' + (index + 1) + "</span>" +
                 '<button class="chip-remove" type="button" data-role="remove-roll" data-slot="' + i +
                 '" data-index="' + index + '" title="Remove this roll">×</button></div>'
@@ -398,7 +415,7 @@
           label: "Slot " + (index + 1) + " · " + slotLabel(slot),
           value: roll,
           flat: slot.kind === "flat",
-          good: Boolean(slot.good),
+          category: normalizeFlatCategory(slot.category, slot.good),
         });
       });
     });
@@ -407,9 +424,12 @@
           .map(function (entry) {
             const classes = "log-entry" +
               (entry.flat ? " is-flat" : "") +
-              (entry.flat && entry.good ? " is-good" : "");
+              (entry.flat && entry.category === "good" ? " is-good" : "") +
+              (entry.flat && entry.category === "fine" ? " is-fine" : "");
             const value = entry.flat
-              ? '<span class="log-value">FLAT</span>'
+              ? '<span class="log-value">' +
+                (entry.category === "good" ? "GOOD" : entry.category === "fine" ? "FINE" : "FLAT") +
+                "</span>"
               : '<span class="log-value">+' + fmt(parseValue(entry.value)) + "</span>";
             return (
               '<span class="' + classes + '">' +
@@ -765,7 +785,7 @@
     renderSlots(profile, score);
     els.flatNote.hidden = flatAdjustment === 0;
     els.flatNote.textContent = flatAdjustment > 0
-      ? "Flat stats do not change this score; a Good flat's base roll plus rolls added into it lower every Bench value by " +
+      ? "Flat stats do not change this score; Good flats count their base roll plus added rolls, Fine flats count only their base roll. Marked flats lower every Bench value by " +
         fmt(flatAdjustment) + " (" +
         flatParts.map(function (part) { return part.label + " = " + fmt(part.points); }).join("; ") + ")."
       : "";
@@ -823,7 +843,7 @@
           key: slot.key,
           value: slot.value,
           rolls: slot.rolls.slice(),
-          good: slot.good,
+          category: normalizeFlatCategory(slot.category, slot.good),
         };
       }),
       theme: state.theme,
@@ -863,7 +883,7 @@
           rolls: Array.isArray(raw.rolls)
             ? raw.rolls.map(function (v) { return v == null ? "" : String(v); })
             : [],
-          good: Boolean(raw.good),
+          category: kind === "flat" ? normalizeFlatCategory(raw.category, raw.good) : "none",
         };
       }
       return out;
@@ -882,7 +902,7 @@
     order.forEach(function (key) {
       if (index >= SLOT_COUNT || parseValue(oldStats[key]) <= 0) return;
       const rolls = Array.isArray(oldRolls[key]) ? oldRolls[key].slice() : [];
-      out[index] = { kind: "pct", key: key, value: String(oldStats[key]), rolls: rolls, good: false };
+      out[index] = { kind: "pct", key: key, value: String(oldStats[key]), rolls: rolls, category: "none" };
       index += 1;
     });
     FLAT_STAT_KEYS.forEach(function (key) {
@@ -892,7 +912,7 @@
         key: key,
         value: "",
         rolls: Array.from({ length: oldFlatRolls[key] }, function () { return "flat"; }),
-        good: oldFlats[key].good,
+        category: oldFlats[key].category,
       };
       index += 1;
     });
@@ -1054,15 +1074,14 @@
       scheduleSave();
       return;
     }
-    const good = event.target.closest('[data-role="slot-good"]');
-    if (good && !good.disabled) {
-      const slot = state.slots[Number(good.dataset.slot)];
+    const categoryBtn = event.target.closest('[data-role="slot-good"], [data-role="slot-fine"]');
+    if (categoryBtn && !categoryBtn.disabled) {
+      const slot = state.slots[Number(categoryBtn.dataset.slot)];
       if (slot && slot.kind === "flat") {
-        const turningOn = !slot.good;
-        state.slots.forEach(function (other) {
-          if (other !== slot && other.kind === "flat") other.good = false;
-        });
-        slot.good = turningOn;
+        const wanted = categoryBtn.dataset.role === "slot-good" ? "good" : "fine";
+        // Each flat is independent: clicking a different category switches it,
+        // clicking the active one returns it to none.
+        slot.category = normalizeFlatCategory(slot.category, slot.good) === wanted ? "none" : wanted;
         render();
         scheduleSave();
       }

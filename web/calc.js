@@ -16,6 +16,21 @@
   const FLAT_STAT_KEYS = Object.freeze(["atk", "hp", "def"]);
   const FLAT_LABELS = Object.freeze({ atk: "Flat ATK", hp: "Flat HP", def: "Flat DEF" });
 
+  // A flat is unmarked ("none") by default. Marking it "good" counts its base
+  // roll plus every added roll toward the Bench; "fine" counts only its base
+  // roll. Every flat is marked independently.
+  const FLAT_CATEGORIES = Object.freeze(["none", "good", "fine"]);
+
+  function normalizeFlatCategory(category, legacyGood) {
+    if (FLAT_CATEGORIES.indexOf(category) !== -1) return category;
+    return legacyGood ? "good" : "none";
+  }
+
+  function flatCategory(flat) {
+    if (!flat || !flat.present) return "none";
+    return normalizeFlatCategory(flat.category, flat.good);
+  }
+
   const STATS = [
     { key: "atk", label: "ATK", suffix: "%", kind: "pct" },
     { key: "hp", label: "HP", suffix: "%", kind: "pct" },
@@ -206,57 +221,66 @@
     return Math.max(0, Math.min(MAX_FLAT_STATS, n));
   }
 
-  // Per-stat flat state: { atk: { present, good }, hp: {...}, def: {...} }.
-  // "good" is only meaningful when the flat is present, and at most one flat
-  // can be good. Only a good flat's base roll lowers the Bench, and added rolls
-  // count only on that flat.
+  // Per-stat flat state: { atk: { present, category }, hp: {...}, def: {...} }.
+  // "category" is "none", "good" or "fine"; only marked, present flats lower
+  // the Bench. Every flat is marked independently.
   function countPresentFlats(flats) {
     return FLAT_STAT_KEYS.filter(function (key) {
       return Boolean(flats && flats[key] && flats[key].present);
     }).length;
   }
 
-  function countGoodFlats(flats) {
+  function flatsByCategory(flats, category) {
     return FLAT_STAT_KEYS.filter(function (key) {
-      return Boolean(flats && flats[key] && flats[key].present && flats[key].good);
-    }).length;
+      return flatCategory(flats && flats[key]) === category;
+    });
+  }
+
+  function countGoodFlats(flats) {
+    return flatsByCategory(flats, "good").length;
+  }
+
+  function countFineFlats(flats) {
+    return flatsByCategory(flats, "fine").length;
+  }
+
+  function countMarkedFlats(flats) {
+    return countGoodFlats(flats) + countFineFlats(flats);
   }
 
   function countBadFlats(flats) {
-    return countPresentFlats(flats) - countGoodFlats(flats);
+    return countPresentFlats(flats) - countMarkedFlats(flats);
   }
 
-  // At most one flat can be marked good; the first in ATK / HP / DEF order wins.
   function goodFlatKey(flats) {
-    return FLAT_STAT_KEYS.find(function (key) {
-      return Boolean(flats && flats[key] && flats[key].present && flats[key].good);
-    }) || null;
+    return flatsByCategory(flats, "good")[0] || null;
   }
 
-  // Only the flat marked good lowers the Bench. Without a good flat, flats
-  // have no Bench effect; extra unmarked flats never stack on their own.
-  function countedFlatKey(flats) {
-    return goodFlatKey(flats);
+  // Every marked flat contributes a Bench component, in ATK / HP / DEF order.
+  function countedFlatKeys(flats) {
+    return FLAT_STAT_KEYS.filter(function (key) {
+      return flatCategory(flats && flats[key]) !== "none";
+    });
   }
 
   function normalizeFlats(flats, legacyFlatCount) {
     const out = {};
     FLAT_STAT_KEYS.forEach(function (key) {
-      out[key] = { present: false, good: false };
+      out[key] = { present: false, category: "none" };
     });
     if (flats && typeof flats === "object") {
-      let keptGood = false;
       FLAT_STAT_KEYS.forEach(function (key) {
         const entry = flats[key] || {};
         const present = Boolean(entry.present);
-        const good = present && Boolean(entry.good) && !keptGood;
-        out[key] = { present: present, good: good };
-        if (good) keptGood = true;
+        out[key] = {
+          present: present,
+          category: present ? normalizeFlatCategory(entry.category, entry.good) : "none",
+        };
       });
     } else {
       const count = normalizeFlatCount(legacyFlatCount);
       FLAT_STAT_KEYS.slice(0, count).forEach(function (key) {
-        out[key] = { present: true, good: false };
+        out[key] = { present: true, category: "none" };
       });
     }
     return out;
@@ -292,7 +316,7 @@
       plusThree[stat.key] = [];
     });
     FLAT_STAT_KEYS.forEach(function (key) {
-      flats[key] = { present: false, good: false };
+      flats[key] = { present: false, category: "none" };
       flatRolls[key] = 0;
     });
 
@@ -309,7 +333,7 @@
         : false;
       const id = kind + ":" + key;
       if (!valid || used[id]) {
-        normalized.push({ kind: "", key: "", value: "", rolls: [], good: false });
+        normalized.push({ kind: "", key: "", value: "", rolls: [], category: "none" });
         continue;
       }
       used[id] = true;
@@ -322,10 +346,10 @@
         key: key,
         value: flat ? "" : (raw.value == null ? "" : String(raw.value)),
         rolls: rolls,
-        good: flat && Boolean(raw.good),
+        category: flat ? normalizeFlatCategory(raw.category, raw.good) : "none",
       });
       if (flat) {
-        flats[key] = { present: true, good: Boolean(raw.good) };
+        flats[key] = { present: true, category: normalized[i].category };
         flatRolls[key] = rolls.length;
       } else {
         stats[key] = normalized[i].value;
@@ -340,35 +364,44 @@
   // lower the Bench values, because those rolls cannot contribute a scoring
   // stat.
   //
-  // Only a flat marked good costs one Target / roll for its base roll, plus
-  // one more for every roll added into it. Unmarked flats and their rolls do
-  // not change the Bench. There is no separate max-roll (8-point) cost.
-  function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats) {
-    if (!profile || profile.level !== 85) return 0;
-    const key = countedFlatKey(flats);
-    if (!key) return 0;
+  // A Good flat costs one Target / roll for its base roll plus one more for
+  // every roll added into it. A Fine flat costs only one for its base roll;
+  // its added rolls do not lower the Bench. Unmarked flats and their rolls do
+  // nothing. Every marked flat contributes, and the components stack.
+  function flatRollCount(flatRolls, key) {
     const n = Number(flatRolls && flatRolls[key]);
-    const extra = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-    return (1 + extra) * resolvePerRoll(profile, perRoll);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
   }
 
-  // The good flat's single component for the Bench hover breakdown.
+  function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats) {
+    if (!profile || profile.level !== 85) return 0;
+    const target = resolvePerRoll(profile, perRoll);
+    return countedFlatKeys(flats).reduce(function (sum, key) {
+      const category = flatCategory(flats && flats[key]);
+      const added = category === "good" ? flatRollCount(flatRolls, key) : 0;
+      return sum + (1 + added) * target;
+    }, 0);
+  }
+
+  // One Bench hover component per marked flat, in ATK / HP / DEF order.
   function flatAdjustmentParts(profile, flats, flatRolls, perRoll) {
     if (!profile || profile.level !== 85) return [];
-    const key = countedFlatKey(flats);
-    if (!key) return [];
     const target = resolvePerRoll(profile, perRoll);
-    const n = Number(flatRolls && flatRolls[key]);
-    const added = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-    return [{
-      key: key,
-      good: true,
-      label: FLAT_LABELS[key] + " " + (added
+    return countedFlatKeys(flats).map(function (key) {
+      const category = flatCategory(flats && flats[key]);
+      const added = category === "good" ? flatRollCount(flatRolls, key) : 0;
+      const detail = added
         ? "base roll + " + added + " added " + (added === 1 ? "roll" : "rolls")
-        : "base roll"),
-      added: added,
-      points: (1 + added) * target,
-    }];
+        : category === "fine" ? "base roll only" : "base roll";
+      return {
+        key: key,
+        category: category,
+        good: category === "good",
+        label: FLAT_LABELS[key] + " (" + (category === "good" ? "Good" : "Fine") + ") " + detail,
+        added: added,
+        points: (1 + added) * target,
+      };
+    });
   }
 
   // Display-only validation: every flat stat and every base-valued percentage
@@ -531,9 +564,8 @@
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
     const target = resolvePerRoll(profile, perRoll);
-    const goodKey = goodFlatKey(flatValues);
     // Adding a flat always lowers the Bench by one Target/roll. Removing one
-    // restores that only when the converted-away flat is marked good.
+    // restores that only when the converted-away flat is marked Good or Fine.
     const addDelta = -target;
 
     const pctSources = STATS.filter(function (stat) {
@@ -552,16 +584,23 @@
       const flat = flatValues[key];
       const rolls = Number(flatAdded[key]);
       return Boolean(flat && flat.present) && !(Number.isFinite(rolls) && rolls > 0);
-    }).map(function (key) {
-      return { key: key, label: FLAT_LABELS[key], points: 0 };
+    }).map(function (key, index) {
+      const category = flatCategory(flatValues[key]);
+      return {
+        key: key,
+        label: FLAT_LABELS[key],
+        category: category,
+        points: 0,
+        index: index,
+        rank: category === "good" ? 0 : category === "fine" ? 1 : 2,
+      };
     });
-    // Prefer the good flat as the source so converting it away restores its
-    // Bench reduction; converting a non-good flat leaves the Bench unchanged.
-    const goodIndex = flatSources.findIndex(function (source) { return source.key === goodKey; });
-    if (goodIndex > 0) {
-      flatSources.unshift(flatSources.splice(goodIndex, 1)[0]);
-    }
-    const removeDelta = flatSources.length && flatSources[0].key === goodKey ? target : 0;
+    // Prefer a marked flat as the source so converting it away restores its
+    // base-roll Bench reduction; an unmarked flat restores nothing. Good is
+    // preferred over Fine, then ATK / HP / DEF order is kept.
+    flatSources.sort(function (a, b) { return a.rank - b.rank || a.index - b.index; });
+    const sourceCategory = flatSources.length ? flatSources[0].category : "none";
+    const removeDelta = sourceCategory === "none" ? 0 : target;
     const emptyStats = STATS.filter(function (stat) {
       return Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0;
     }).map(function (stat) {
@@ -586,8 +625,9 @@
 
     const out = [];
 
-    // A flat becomes a scoring stat: its Bench reduction is added back only
-    // when it is the good flat, and the new stat's max points are gained.
+    // A flat becomes a scoring stat: its Bench reduction is added back when
+    // the converted flat is marked Good or Fine, and the new stat's max
+    // points are gained.
     if (flatSources.length && emptyStats.length) {
       let bestTarget = emptyStats[0];
       emptyStats.forEach(function (stat) {
@@ -602,7 +642,7 @@
         benchDelta: removeDelta,
         bestCaseBonus: 0,
         detail: (removeDelta
-          ? "Bench +" + fmt(removeDelta) + " (good flat removed) · "
+          ? "Bench +" + fmt(removeDelta) + " (" + sourceCategory + " flat removed) · "
           : "Bench unchanged · ") + "+" + fmt(bestTarget.points) + " pts",
       });
     }
@@ -757,12 +797,17 @@
     MAX_FLAT_STATS: MAX_FLAT_STATS,
     FLAT_STAT_KEYS: FLAT_STAT_KEYS,
     FLAT_LABELS: FLAT_LABELS,
+    FLAT_CATEGORIES: FLAT_CATEGORIES,
+    normalizeFlatCategory: normalizeFlatCategory,
+    flatCategory: flatCategory,
     normalizeFlatCount: normalizeFlatCount,
     countPresentFlats: countPresentFlats,
     countGoodFlats: countGoodFlats,
+    countFineFlats: countFineFlats,
+    countMarkedFlats: countMarkedFlats,
     countBadFlats: countBadFlats,
     goodFlatKey: goodFlatKey,
-    countedFlatKey: countedFlatKey,
+    countedFlatKeys: countedFlatKeys,
     normalizeFlats: normalizeFlats,
     normalizeFlatRolls: normalizeFlatRolls,
     countFlatRolls: countFlatRolls,
