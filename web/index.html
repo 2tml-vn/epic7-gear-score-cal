@@ -35,6 +35,7 @@
       <nav class="sheet-tabs" role="tablist" aria-label="Sheets">
         <button class="sheet-tab is-active" type="button" data-view="calculator" role="tab" aria-selected="true">Calculator</button>
         <button class="sheet-tab" type="button" data-view="modgem" role="tab" aria-selected="false">Mod gem</button>
+        <button class="sheet-tab" type="button" data-view="inventory" role="tab" aria-selected="false">Inventory</button>
         <button class="sheet-tab" type="button" data-view="benchmarks" role="tab" aria-selected="false">Benchmarks</button>
         <button class="sheet-tab" type="button" data-view="reference" role="tab" aria-selected="false">Reference</button>
         <span class="tab-spacer"></span>
@@ -176,6 +177,26 @@
               <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a flat target scores zero points but lowers the Bench by one Target / roll. One gem per gear. Reachability on the Calculator tab is raw.</p>
             </div>
             <div class="modgem-conversion-column" id="modgem-conversions"></div>
+          </div>
+        </section>
+
+        <section id="view-inventory" class="sheet-view" aria-label="Inventory" hidden>
+          <div class="view-heading inventory-heading">
+            <div>
+              <h2>Inventory</h2>
+              <p>Save a gear, then review every possible Greater mod conversion for any saved piece.</p>
+            </div>
+            <button id="save-to-inventory" class="button primary" type="button" title="Save the current gear into the inventory">Save current gear</button>
+          </div>
+          <div class="inventory-layout">
+            <div class="sheet-panel inventory-list-panel">
+              <div class="panel-heading compact"><h2>Saved gears</h2></div>
+              <div id="inventory-list" class="inventory-list"></div>
+            </div>
+            <div class="sheet-panel inventory-detail-panel">
+              <div id="inventory-detail" class="inventory-detail"></div>
+              <div id="inventory-detail-tables" class="inventory-tables"></div>
+            </div>
           </div>
         </section>
 

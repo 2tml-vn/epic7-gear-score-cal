@@ -70,7 +70,7 @@ best-case score = current score + remaining rolls × max points per roll
 
 A maximum roll is worth **8 points on Lv 85** and **10 points on Lv 88** for every non-flat stat. A stage is reachable when the best-case score is at least that stage's benchmark. Results are shown as `Reachable`, `Not reachable`, `Met`, or `Below`; stages already passed are shown as `—`. Reachability is **raw** — the mod gem projection lives in its own tab and is never added here.
 
-The four sheets — **Calculator**, **Mod gem**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
+The five sheets — **Calculator**, **Mod gem**, **Inventory**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
 
 ### Mod gem tab (Lv 85 only)
 
@@ -97,6 +97,12 @@ fine conversion = 0 score points, Bench − Target / roll for unmarked flat → 
 ```
 
 All calculations use full precision — scoring weights are exact fractions (`8/5`, `8/7`, `10/9`, `5/3`, `5/4`) — and rounding happens only when numbers are displayed.
+
+### Inventory tab
+
+**Save current gear** on the Inventory tab stores a full snapshot of the gear on the Calculator tab: level, enhancement stage, all four slots (base values, added rolls and flat categories), and both profiles' Target / roll values. New entries are named `Gear 1`, `Gear 2`, ... ; the name field in the list is editable and each entry has a delete button. The inventory is saved with the rest of the app state, so it survives restarts.
+
+Clicking a saved gear opens a read-only detail panel with its level, stage, Target / roll, score, current Bench and occupied-slot count, followed by **every possible Greater mod conversion for that gear** — the same Stage / Rolls / Bench / Best case / Result tables as the Mod gem tab, computed from the saved snapshot and independent of the current mode toggle. **Load into calculator** copies that snapshot back into the Calculator and opens the Mod gem tab for further editing; it does not delete the inventory entry.
 
 ## Run from source
 

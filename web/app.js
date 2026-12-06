@@ -48,6 +48,8 @@
     theme: "dark",
     view: "calculator",
     modGemMode: "any",
+    inventory: [],
+    selectedInventoryId: null,
   };
 
   const els = {
@@ -67,6 +69,10 @@
     modGemControl: document.getElementById("mod-gem-control"),
     modGemLive: document.getElementById("mod-gem-live"),
     modPlan: document.getElementById("mod-plan"),
+    saveToInventory: document.getElementById("save-to-inventory"),
+    inventoryList: document.getElementById("inventory-list"),
+    inventoryDetail: document.getElementById("inventory-detail"),
+    inventoryDetailTables: document.getElementById("inventory-detail-tables"),
     benchGrid: document.getElementById("bench-grid"),
     modgemConversions: document.getElementById("modgem-conversions"),
     rollTarget: document.getElementById("roll-target"),
@@ -100,10 +106,23 @@
     return deriveFromSlots(state.slots);
   }
 
-  function totalRollCount() {
-    return state.slots.reduce(function (sum, slot) {
-      return sum + slot.rolls.length;
+  function rollCountFromSlots(slots) {
+    return (Array.isArray(slots) ? slots : []).reduce(function (sum, slot) {
+      return sum + (slot && Array.isArray(slot.rolls) ? slot.rolls.length : 0);
     }, 0);
+  }
+
+  function totalRollCount() {
+    return rollCountFromSlots(state.slots);
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function slotLabel(slot) {
@@ -663,9 +682,10 @@
   }
 
   // One reachability table per conversion that is actually possible for the
-  // current gear and stage. The deltas come from calc.js so the Bench and the
-  // best-case score reflect that specific conversion.
-  function renderModgemConversions(profile, score, hasStats, stage, target, flatAdjustment, data) {
+  // given gear and stage. The deltas come from calc.js so the Bench and the
+  // best-case score reflect that specific conversion. Container is passed in
+  // so both the Mod gem tab and the Inventory detail can render the same set.
+  function renderConversionTables(container, profile, score, hasStats, stage, target, flatAdjustment, data) {
     const remaining = totalRolls(profile) - rollsAt(profile, stage);
     const conversions = modConversions(
       profile,
@@ -677,13 +697,13 @@
       target
     );
     if (!conversions.length) {
-      els.modgemConversions.innerHTML =
+      container.innerHTML =
         '<div class="sheet-panel conversion-panel">' +
         '<p class="mod-plan-empty">No conversion is possible with the current substats at this stage.</p></div>';
       return;
     }
 
-    els.modgemConversions.innerHTML = conversions
+    container.innerHTML = conversions
       .map(function (conv, index) {
         return (
           '<section class="sheet-panel conversion-panel" data-conversion="' + conv.key + '">' +
@@ -734,10 +754,155 @@
           adjustment: flatAdjustment - conv.benchDelta,
           extraNote: conv.detail,
         },
-        els.modgemConversions.querySelector('[data-conversion-rows="' + index + '"]'),
-        els.modgemConversions.querySelector('[data-conversion-note="' + index + '"]')
+        container.querySelector('[data-conversion-rows="' + index + '"]'),
+        container.querySelector('[data-conversion-note="' + index + '"]')
       );
     });
+  }
+
+  function renderModgemConversions(profile, score, hasStats, stage, target, flatAdjustment, data) {
+    renderConversionTables(els.modgemConversions, profile, score, hasStats, stage, target, flatAdjustment, data);
+  }
+
+  // Inventory entries are full gear snapshots: level, stage, the four slots
+  // and both Target / roll values, so every calculation can be reproduced.
+  function gearSnapshot() {
+    return {
+      level: state.level,
+      stage: state.stage,
+      perRoll: Object.assign({}, state.perRoll),
+      slots: state.slots.map(function (slot) {
+        return {
+          kind: slot.kind,
+          key: slot.key,
+          value: slot.value,
+          rolls: slot.rolls.slice(),
+          category: normalizeFlatCategory(slot.category, slot.good),
+        };
+      }),
+    };
+  }
+
+  function nextGearName() {
+    const used = Object.create(null);
+    state.inventory.forEach(function (item) { used[item.name] = true; });
+    let n = 1;
+    while (used["Gear " + n]) n += 1;
+    return "Gear " + n;
+  }
+
+  function addToInventory() {
+    const id = "gear-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
+    state.inventory.push(Object.assign({ id: id, name: nextGearName() }, gearSnapshot()));
+    state.selectedInventoryId = id;
+    state.view = "inventory";
+    renderTabs();
+    render();
+    scheduleSave();
+    flashStatus("Gear saved", true);
+  }
+
+  function selectedGear() {
+    return state.inventory.find(function (item) { return item.id === state.selectedInventoryId; }) || null;
+  }
+
+  function gearSummary(item) {
+    const profile = getProfile(item.level);
+    if (!profile) return "Unsupported gear";
+    const data = deriveFromSlots(item.slots);
+    const score = computeScore(profile, effectiveStats(data.stats, data.plusThree));
+    const stage = effectiveStage(item.stage, rollCountFromSlots(item.slots));
+    return profile.label + " · " + formatStage(stage) + " · " + fmt(score.total) + " pts";
+  }
+
+  function renderInventoryList() {
+    if (!state.inventory.length) {
+      els.inventoryList.innerHTML =
+        '<p class="inventory-empty">No saved gears yet. Use <strong>Save current gear</strong> to add the gear from the Calculator tab.</p>';
+      return;
+    }
+    els.inventoryList.innerHTML = state.inventory.map(function (item) {
+      const selected = item.id === state.selectedInventoryId;
+      return (
+        '<div class="inventory-item' + (selected ? " is-selected" : "") + '" data-id="' + escapeHtml(item.id) + '">' +
+        '<div class="inventory-item-main">' +
+        '<input class="inventory-name" data-role="inventory-name" data-id="' + escapeHtml(item.id) +
+        '" value="' + escapeHtml(item.name) + '" aria-label="Gear name" />' +
+        '<span class="inventory-meta">' + escapeHtml(gearSummary(item)) + "</span>" +
+        "</div>" +
+        '<button class="inventory-delete" type="button" data-role="inventory-delete" data-id="' + escapeHtml(item.id) +
+        '" aria-label="Delete ' + escapeHtml(item.name) + '" title="Delete this gear">×</button>' +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  function renderInventoryDetail() {
+    const item = selectedGear();
+    if (!item) {
+      els.inventoryDetail.innerHTML = '<p class="inventory-empty">Select a saved gear to see its details and mod gem methods.</p>';
+      els.inventoryDetailTables.innerHTML = "";
+      return;
+    }
+    const profile = getProfile(item.level);
+    if (!profile) {
+      els.inventoryDetail.innerHTML = '<p class="inventory-empty">This gear has an unsupported level.</p>';
+      els.inventoryDetailTables.innerHTML = "";
+      return;
+    }
+    const data = deriveFromSlots(item.slots);
+    const savedTarget = Number(item.perRoll && item.perRoll[profile.key]);
+    const target = Number.isFinite(savedTarget) && savedTarget > 0 ? savedTarget : profile.perRoll;
+    const stage = effectiveStage(item.stage, rollCountFromSlots(item.slots));
+    const score = computeScore(profile, effectiveStats(data.stats, data.plusThree));
+    const hasStats = score.rows.some(function (row) { return row.value > 0; });
+    const flatCount = countPresentFlats(data.flats);
+    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, target, data.flatRolls, data.flats);
+    const occupied = item.slots.filter(function (slot) { return Boolean(slot && slot.kind); }).length;
+
+    els.inventoryDetail.innerHTML =
+      '<div class="inventory-detail-head"><div>' +
+      "<h3>" + escapeHtml(item.name) + "</h3>" +
+      "<p>" + profile.label + " · " + formatStage(stage) + " · Target / roll " + fmt(target) + "</p>" +
+      '</div><div class="inventory-detail-actions">' +
+      '<button class="button primary" type="button" data-role="inventory-load" data-id="' + escapeHtml(item.id) +
+      '">Load into calculator</button></div></div>' +
+      '<div class="inventory-stats">' +
+      "<span>Gear score <strong>" + fmt(score.total) + "</strong></span>" +
+      "<span>Bench now <strong>" + fmt(rollsAt(profile, stage) * target - flatAdjustment) + "</strong></span>" +
+      "<span>Substats <strong>" + occupied + " / 4</strong></span>" +
+      "</div>" +
+      '<p class="hint">All possible Greater mod conversions for this gear. One gem per gear; each table shows its own Bench and best case.</p>';
+
+    if (profile.level !== 85) {
+      els.inventoryDetailTables.innerHTML =
+        '<div class="sheet-panel conversion-panel"><p class="mod-plan-empty">Mod gems apply to Lv 85 gear only.</p></div>';
+    } else {
+      renderConversionTables(els.inventoryDetailTables, profile, score, hasStats, stage, target, flatAdjustment, data);
+    }
+  }
+
+  function renderInventory() {
+    renderInventoryList();
+    renderInventoryDetail();
+  }
+
+  function loadGear(item) {
+    if (!item || !getProfile(item.level)) return;
+    state.level = item.level;
+    state.stage = STAGES.indexOf(Number(item.stage)) !== -1 ? Number(item.stage) : 0;
+    state.perRoll = Object.assign({}, state.perRoll, item.perRoll || {});
+    Object.values(PROFILES).forEach(function (profile) {
+      const n = Number(state.perRoll[profile.key]);
+      if (!Number.isFinite(n) || n <= 0) state.perRoll[profile.key] = profile.perRoll;
+    });
+    state.slots = slotsFromSaved({ slots: item.slots });
+    trimRolls();
+    state.view = "modgem";
+    renderTabs();
+    render();
+    scheduleSave();
+    flashStatus("Gear loaded", true);
   }
 
   function renderBenchmarks(profile, stage) {
@@ -824,6 +989,7 @@
     renderModgemConversions(profile, score, hasStats, displayStage, target, flatAdjustment, data);
     buildBenchmarkCards();
     renderBenchmarks(profile, displayStage);
+    renderInventory();
   }
 
   function applyTheme() {
@@ -856,6 +1022,24 @@
           value: slot.value,
           rolls: slot.rolls.slice(),
           category: normalizeFlatCategory(slot.category, slot.good),
+        };
+      }),
+      inventory: state.inventory.map(function (item) {
+        return {
+          id: item.id,
+          name: item.name,
+          level: item.level,
+          stage: item.stage,
+          perRoll: Object.assign({}, item.perRoll),
+          slots: item.slots.map(function (slot) {
+            return {
+              kind: slot.kind,
+              key: slot.key,
+              value: slot.value,
+              rolls: slot.rolls.slice(),
+              category: normalizeFlatCategory(slot.category, slot.good),
+            };
+          }),
         };
       }),
       theme: state.theme,
@@ -931,6 +1115,25 @@
     return out;
   }
 
+  function normalizeInventoryItem(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const lv = Number(raw.level);
+    if (lv !== 85 && lv !== 88) return null;
+    const perRoll = {};
+    Object.values(PROFILES).forEach(function (profile) {
+      const n = Number(raw.perRoll && raw.perRoll[profile.key]);
+      perRoll[profile.key] = Number.isFinite(n) && n > 0 ? n : profile.perRoll;
+    });
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : "gear-" + Math.random().toString(36).slice(2),
+      name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "Gear",
+      level: lv,
+      stage: STAGES.indexOf(Number(raw.stage)) !== -1 ? Number(raw.stage) : 0,
+      perRoll: perRoll,
+      slots: slotsFromSaved({ slots: raw.slots }),
+    };
+  }
+
   function applySaved(saved) {
     if (!saved || typeof saved !== "object") return;
     const lv = Number(saved.level);
@@ -946,8 +1149,16 @@
     state.slots = slotsFromSaved(saved);
     trimRolls();
     if (saved.theme === "dark" || saved.theme === "light") state.theme = saved.theme;
-    if (["calculator", "modgem", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
+    if (["calculator", "modgem", "inventory", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
     if (["off", "same", "any"].indexOf(saved.modGemMode) !== -1) state.modGemMode = saved.modGemMode;
+    if (Array.isArray(saved.inventory)) {
+      state.inventory = saved.inventory.map(normalizeInventoryItem).filter(Boolean);
+    }
+    if (state.inventory.length && !state.inventory.some(function (item) {
+      return item.id === state.selectedInventoryId;
+    })) {
+      state.selectedInventoryId = state.inventory[0].id;
+    }
   }
 
   async function loadSaved(fromApi) {
@@ -1162,6 +1373,41 @@
     state.theme = state.theme === "dark" ? "light" : "dark";
     applyTheme();
     scheduleSave();
+  });
+
+  els.saveToInventory.addEventListener("click", addToInventory);
+
+  els.inventoryList.addEventListener("click", function (event) {
+    const del = event.target.closest('[data-role="inventory-delete"]');
+    if (del) {
+      state.inventory = state.inventory.filter(function (item) { return item.id !== del.dataset.id; });
+      if (state.selectedInventoryId === del.dataset.id) {
+        state.selectedInventoryId = state.inventory.length ? state.inventory[0].id : null;
+      }
+      renderInventory();
+      scheduleSave();
+      flashStatus("Gear deleted", false);
+      return;
+    }
+    if (event.target.closest('[data-role="inventory-name"]')) return;
+    const item = event.target.closest(".inventory-item");
+    if (!item) return;
+    state.selectedInventoryId = item.dataset.id;
+    renderInventory();
+  });
+
+  els.inventoryList.addEventListener("change", function (event) {
+    const input = event.target.closest('[data-role="inventory-name"]');
+    if (!input) return;
+    const item = state.inventory.find(function (entry) { return entry.id === input.dataset.id; });
+    if (!item) return;
+    item.name = input.value.trim() || "Gear";
+    renderInventory();
+    scheduleSave();
+  });
+
+  els.inventoryDetail.addEventListener("click", function (event) {
+    if (event.target.closest('[data-role="inventory-load"]')) loadGear(selectedGear());
   });
 
   document.querySelector(".sheet-tabs").addEventListener("click", function (event) {
