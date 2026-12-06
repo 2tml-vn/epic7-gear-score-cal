@@ -74,7 +74,7 @@ The five sheets — **Calculator**, **Mod gem**, **Inventory**, **Benchmarks**, 
 
 ### Mod gem tab (Lv 85 only)
 
-The **Mod gem** tab has three modes: **Off**, **Same stat**, and **Any stat**. Lv 88 gear ignores the setting.
+The **Mod gem** tab has three modes: **Off**, **Same stat**, and **Any stat**. Lv 88 gear ignores the setting. It also carries a copy of the **Add enhancement roll** panel above the live calculation: the two copies edit the same gear, so adding or removing a roll here updates the Calculator immediately, and the live projection and conversion tables recalculate together.
 
 Every substat on the gear can be the **source** — percentage stats and flat ATK / HP / DEF, whatever its flat category — as long as only its **base roll** is there. The sole disqualifier is an added roll: a `+3` roll on a percentage stat or a flat roll on a flat. A flat source is worth 0 score points, and flats also count as destinations when checking whether a remaining roll would force the source off its base roll.
 

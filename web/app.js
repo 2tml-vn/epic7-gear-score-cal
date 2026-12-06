@@ -77,18 +77,30 @@
     inventoryDetailTables: document.getElementById("inventory-detail-tables"),
     benchGrid: document.getElementById("bench-grid"),
     modgemConversions: document.getElementById("modgem-conversions"),
-    rollTarget: document.getElementById("roll-target"),
-    rollValueLabel: document.getElementById("roll-value-label"),
-    rollValue: document.getElementById("roll-value"),
-    addRoll: document.getElementById("add-roll"),
-    tallyCount: document.getElementById("tally-count"),
-    tallyStage: document.getElementById("tally-stage"),
-    tallyRolls: document.getElementById("tally-rolls"),
-    tallyScore: document.getElementById("tally-score"),
-    rollLog: document.getElementById("roll-log"),
-    rollHint: document.getElementById("roll-hint"),
     flatNote: document.getElementById("flat-note"),
   };
+
+  // The Calculator and Mod gem tabs each have an Add enhancement roll panel.
+  // They edit the same gear, but keep their own selected target/roll cache.
+  const rollPanels = Array.prototype.map.call(
+    document.querySelectorAll("[data-roll-panel]"),
+    function (root) {
+      const find = function (role) { return root.querySelector('[data-role="' + role + '"]'); };
+      return {
+        key: root.dataset.rollPanel,
+        target: find("roll-target"),
+        value: find("roll-value"),
+        valueLabel: find("roll-value-label"),
+        add: find("add-roll"),
+        tallyCount: find("tally-count"),
+        tallyStage: find("tally-stage"),
+        tallyRolls: find("tally-rolls"),
+        tallyScore: find("tally-score"),
+        log: find("roll-log"),
+        hint: find("roll-hint"),
+      };
+    }
+  );
 
   let saveTimer = null;
   let statusTimer = null;
@@ -96,8 +108,8 @@
   let lastProfileKey = "";
   const chipSignatures = {};
   const pickerSignatures = {};
-  let targetSignature = "";
-  let valueSignature = "";
+  const targetSignatures = {};
+  const valueSignatures = {};
   let targetInputProfileKey = "";
 
   function currentProfile() {
@@ -369,60 +381,64 @@
     const occupied = state.slots
       .map(function (slot, index) { return { slot: slot, index: index }; })
       .filter(function (entry) { return Boolean(entry.slot.kind); });
-    const sig = profile.key + "|" + occupied.map(function (entry) {
+    const occupiedSig = occupied.map(function (entry) {
       return entry.index + ":" + entry.slot.kind + ":" + entry.slot.key;
     }).join(",");
-    if (sig !== targetSignature) {
-      targetSignature = sig;
-      els.rollTarget.innerHTML = occupied
-        .map(function (entry) {
-          return (
-            '<option value="slot:' + entry.index + '">Slot ' + (entry.index + 1) +
-            " · " + slotLabel(entry.slot) + "</option>"
-          );
-        })
-        .join("");
-    }
-    const targetKey = els.rollTarget.value || (occupied.length ? "slot:" + occupied[0].index : "");
-    const exists = Array.prototype.some.call(els.rollTarget.options, function (option) {
-      return option.value === targetKey;
-    });
-    els.rollTarget.value = exists ? targetKey : "";
-
-    const slotIndex = targetKey.indexOf("slot:") === 0 ? Number(targetKey.slice(5)) : -1;
-    const slot = slotIndex >= 0 ? state.slots[slotIndex] : null;
-    const isFlat = Boolean(slot && slot.kind === "flat");
-    const valueSig = profile.key + "|" + targetKey;
-    if (valueSig !== valueSignature) {
-      valueSignature = valueSig;
-      if (isFlat) {
-        els.rollValue.innerHTML = '<option value="flat">flat roll</option>';
-        els.rollValue.value = "flat";
-      } else if (slot && slot.kind === "pct") {
-        const options = rollOptions(profile, slot.key);
-        els.rollValue.innerHTML = options
-          .map(function (value) { return '<option value="' + value + '">' + value + "</option>"; })
-          .join("");
-        els.rollValue.value = options.length ? String(options[0]) : "";
-      } else {
-        els.rollValue.innerHTML = "";
-        els.rollValue.value = "";
-      }
-      els.rollValueLabel.textContent = isFlat ? "Flat roll" : "Roll value";
-    }
-
     const full = displayStage >= 15;
-    els.addRoll.disabled = full || !slot || !els.rollValue.value;
-    els.addRoll.title = full ? "Gear is already at +15" : "";
-    els.tallyCount.textContent = String(totalRollCount());
-    els.tallyStage.textContent = formatStage(displayStage);
-    els.tallyRolls.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
-    els.tallyScore.textContent = fmt(score.total);
-    els.rollHint.textContent = occupied.length === 0
-      ? "Pick a substat into one of the four slots below first."
-      : full
-      ? "This gear is at +15; no further enhancement rolls remain."
-      : "Pick an occupied slot and a roll, then add it. Base values stay unchanged.";
+
+    rollPanels.forEach(function (panel) {
+      const sig = profile.key + "|" + occupiedSig;
+      if (sig !== targetSignatures[panel.key]) {
+        targetSignatures[panel.key] = sig;
+        panel.target.innerHTML = occupied
+          .map(function (entry) {
+            return (
+              '<option value="slot:' + entry.index + '">Slot ' + (entry.index + 1) +
+              " · " + slotLabel(entry.slot) + "</option>"
+            );
+          })
+          .join("");
+      }
+      const targetKey = panel.target.value || (occupied.length ? "slot:" + occupied[0].index : "");
+      const exists = Array.prototype.some.call(panel.target.options, function (option) {
+        return option.value === targetKey;
+      });
+      panel.target.value = exists ? targetKey : "";
+
+      const slotIndex = targetKey.indexOf("slot:") === 0 ? Number(targetKey.slice(5)) : -1;
+      const slot = slotIndex >= 0 ? state.slots[slotIndex] : null;
+      const isFlat = Boolean(slot && slot.kind === "flat");
+      const valueSig = profile.key + "|" + targetKey;
+      if (valueSig !== valueSignatures[panel.key]) {
+        valueSignatures[panel.key] = valueSig;
+        if (isFlat) {
+          panel.value.innerHTML = '<option value="flat">flat roll</option>';
+          panel.value.value = "flat";
+        } else if (slot && slot.kind === "pct") {
+          const options = rollOptions(profile, slot.key);
+          panel.value.innerHTML = options
+            .map(function (value) { return '<option value="' + value + '">' + value + "</option>"; })
+            .join("");
+          panel.value.value = options.length ? String(options[0]) : "";
+        } else {
+          panel.value.innerHTML = "";
+          panel.value.value = "";
+        }
+        panel.valueLabel.textContent = isFlat ? "Flat roll" : "Roll value";
+      }
+
+      panel.add.disabled = full || !slot || !panel.value.value;
+      panel.add.title = full ? "Gear is already at +15" : "";
+      panel.tallyCount.textContent = String(totalRollCount());
+      panel.tallyStage.textContent = formatStage(displayStage);
+      panel.tallyRolls.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
+      panel.tallyScore.textContent = fmt(score.total);
+      panel.hint.textContent = occupied.length === 0
+        ? "Pick a substat into a slot first."
+        : full
+        ? "This gear is at +15; no further enhancement rolls remain."
+        : "Pick an occupied slot and a roll, then add it. Base values stay unchanged.";
+    });
   }
 
   function renderRollLog() {
@@ -440,7 +456,7 @@
         });
       });
     });
-    els.rollLog.innerHTML = entries.length
+    const html = entries.length
       ? entries
           .map(function (entry) {
             const classes = "log-entry" +
@@ -463,6 +479,7 @@
           })
           .join("")
       : '<span class="log-empty">No enhancement rolls added yet.</span>';
+    rollPanels.forEach(function (panel) { panel.log.innerHTML = html; });
   }
 
   function benchmarkSystem(profile) {
@@ -1379,30 +1396,32 @@
     }
   });
 
-  els.rollTarget.addEventListener("change", function () {
-    valueSignature = "";
-    render();
-  });
+  rollPanels.forEach(function (panel) {
+    panel.target.addEventListener("change", function () {
+      valueSignatures[panel.key] = "";
+      render();
+    });
 
-  els.addRoll.addEventListener("click", function () {
-    const target = els.rollTarget.value;
-    if (target.indexOf("slot:") === 0) {
-      addEnhancementRoll(Number(target.slice(5)), els.rollValue.value);
-    }
-    render();
-    scheduleSave();
-  });
-
-  els.rollLog.addEventListener("click", function (event) {
-    const remove = event.target.closest('[data-role="remove-roll"]');
-    if (!remove) return;
-    const slot = state.slots[Number(remove.dataset.slot)];
-    const index = Number(remove.dataset.index);
-    if (slot && index >= 0 && index < slot.rolls.length) {
-      slot.rolls.splice(index, 1);
+    panel.add.addEventListener("click", function () {
+      const target = panel.target.value;
+      if (target.indexOf("slot:") === 0) {
+        addEnhancementRoll(Number(target.slice(5)), panel.value.value);
+      }
       render();
       scheduleSave();
-    }
+    });
+
+    panel.log.addEventListener("click", function (event) {
+      const remove = event.target.closest('[data-role="remove-roll"]');
+      if (!remove) return;
+      const slot = state.slots[Number(remove.dataset.slot)];
+      const index = Number(remove.dataset.index);
+      if (slot && index >= 0 && index < slot.rolls.length) {
+        slot.rolls.splice(index, 1);
+        render();
+        scheduleSave();
+      }
+    });
   });
 
   els.statRows.addEventListener("keydown", function (event) {

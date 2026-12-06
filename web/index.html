@@ -74,7 +74,7 @@
             <button id="save-to-inventory" class="button primary setup-save" type="button" title="Save this gear to the inventory (available at +15)">Save to inventory</button>
           </div>
 
-          <div class="add-roll-panel sheet-panel">
+          <div class="add-roll-panel sheet-panel" data-roll-panel="calculator">
             <div class="panel-heading">
               <div>
                 <h2>Add enhancement roll</h2>
@@ -84,22 +84,22 @@
             <div class="add-roll-controls">
               <label class="add-roll-field">
                 <span>Substat</span>
-                <select id="roll-target" aria-label="Substat receiving the enhancement roll"></select>
+                <select data-role="roll-target" aria-label="Substat receiving the enhancement roll"></select>
               </label>
               <label class="add-roll-field">
-                <span id="roll-value-label">Roll value</span>
-                <select id="roll-value" aria-label="Value of the enhancement roll"></select>
+                <span data-role="roll-value-label">Roll value</span>
+                <select data-role="roll-value" aria-label="Value of the enhancement roll"></select>
               </label>
-              <button id="add-roll" class="button primary" type="button">Add roll</button>
+              <button data-role="add-roll" class="button primary" type="button">Add roll</button>
             </div>
             <div class="roll-tally">
-              <span>Rolls added <strong id="tally-count">0</strong></span>
-              <span>Enhancement <strong id="tally-stage">+0</strong></span>
-              <span>Total rolls <strong id="tally-rolls">4 / 9</strong></span>
-              <span>Score <strong id="tally-score">0.00</strong></span>
+              <span>Rolls added <strong data-role="tally-count">0</strong></span>
+              <span>Enhancement <strong data-role="tally-stage">+0</strong></span>
+              <span>Total rolls <strong data-role="tally-rolls">4 / 9</strong></span>
+              <span>Score <strong data-role="tally-score">0.00</strong></span>
             </div>
-            <div id="roll-log" class="roll-log"></div>
-            <p id="roll-hint" class="hint"></p>
+            <div data-role="roll-log" class="roll-log"></div>
+            <p data-role="roll-hint" class="hint"></p>
           </div>
 
           <div class="calculator-layout">
@@ -172,6 +172,33 @@
                   <button type="button" data-mod-gem="same" aria-pressed="false">Same stat</button>
                   <button type="button" data-mod-gem="any" class="is-active" aria-pressed="true">Any stat</button>
                 </div>
+              </div>
+              <div class="add-roll-panel modgem-roll-panel" data-roll-panel="modgem">
+                <div class="panel-heading compact">
+                  <div>
+                    <h2>Add enhancement roll</h2>
+                    <p>Same gear as the Calculator tab — rolls here update both views.</p>
+                  </div>
+                </div>
+                <div class="add-roll-controls">
+                  <label class="add-roll-field">
+                    <span>Substat</span>
+                    <select data-role="roll-target" aria-label="Substat receiving the enhancement roll"></select>
+                  </label>
+                  <label class="add-roll-field">
+                    <span data-role="roll-value-label">Roll value</span>
+                    <select data-role="roll-value" aria-label="Value of the enhancement roll"></select>
+                  </label>
+                  <button data-role="add-roll" class="button primary" type="button">Add roll</button>
+                </div>
+                <div class="roll-tally">
+                  <span>Rolls added <strong data-role="tally-count">0</strong></span>
+                  <span>Enhancement <strong data-role="tally-stage">+0</strong></span>
+                  <span>Total rolls <strong data-role="tally-rolls">4 / 9</strong></span>
+                  <span>Score <strong data-role="tally-score">0.00</strong></span>
+                </div>
+                <div data-role="roll-log" class="roll-log"></div>
+                <p data-role="roll-hint" class="hint"></p>
               </div>
               <div id="mod-gem-live" class="modgem-live"></div>
               <div id="mod-plan" class="mod-plan"></div>
