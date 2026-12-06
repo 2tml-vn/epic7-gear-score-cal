@@ -470,6 +470,7 @@
         key: key,
         kind: "flat",
         label: FLAT_LABELS[key],
+        category: flatCategory(flat),
         value: 0,
         points: 0,
         isFlat: true,
@@ -522,8 +523,9 @@
     });
 
     // A mod conversion that adds a flat always lowers the Bench by one
-    // Target/roll, even when flats are already present. Flat -> flat has no
-    // gain, so it is skipped here.
+    // Target/roll, even when flats are already present. A plain flat -> flat
+    // reroll has no score gain and is skipped; marking a flat Fine is handled
+    // separately below.
     let bestFlat = null;
     if (mode === "any") {
       sources.forEach(function (source) {
@@ -544,19 +546,43 @@
       });
     }
 
-    if (!bestScore && !bestFlat) return null;
-    const primary = bestScore || bestFlat;
+    // An unmarked flat can be modded into a Fine flat: the same flat stays,
+    // but its base roll now lowers the Bench by one Target/roll while the
+    // score stays at zero. This is a same-stat conversion, so both Same stat
+    // and Any stat modes allow it.
+    let bestFine = null;
+    sources.forEach(function (source) {
+      if (!source.isFlat || source.category !== "none") return;
+      if (bestFine) return;
+      bestFine = {
+        sourceKey: source.key,
+        sourceLabel: source.label,
+        sourceValue: 0,
+        sourcePoints: 0,
+        targetKey: source.key,
+        targetLabel: FLAT_LABELS[source.key] + " (Fine)",
+        targetValue: 0,
+        targetPoints: 0,
+        benchReduction: perRollTarget,
+        points: 0,
+      };
+    });
+
+    if (!bestScore && !bestFlat && !bestFine) return null;
+    const primary = bestScore || bestFlat || bestFine;
     return Object.assign({}, primary, {
       score: bestScore,
       flat: bestFlat,
-      benchReduction: bestFlat ? bestFlat.benchReduction : 0,
+      fine: bestFine,
+      benchReduction: bestFlat ? bestFlat.benchReduction : bestFine ? bestFine.benchReduction : 0,
       eligibleKeys: sources.map(function (source) { return source.key; }),
     });
   }
 
-  // The three conversion categories offered in the Mod gem tab. Each source
-  // must still be at one base roll. A conversion can change the Bench (adding
-  // or removing a flat) and/or the score, so each table gets its own deltas.
+  // The four conversion categories offered in the Mod gem tab. Each source
+  // must still be at one base roll. A conversion can change the Bench (adding,
+  // removing or marking a flat) and/or the score, so each table gets its own
+  // deltas.
   function modConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, perRoll) {
     if (!profile || profile.level !== 85) return [];
     const values = stats || {};
@@ -601,6 +627,9 @@
     flatSources.sort(function (a, b) { return a.rank - b.rank || a.index - b.index; });
     const sourceCategory = flatSources.length ? flatSources[0].category : "none";
     const removeDelta = sourceCategory === "none" ? 0 : target;
+    const unmarkedFlats = flatSources.filter(function (source) {
+      return source.category === "none";
+    });
     const emptyStats = STATS.filter(function (stat) {
       return Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0;
     }).map(function (stat) {
@@ -696,6 +725,21 @@
           detail: "Bench unchanged · +" + fmt(best.gain) + " pts",
         });
       }
+    }
+    // An unmarked flat becomes a Fine flat: its base roll now lowers the
+    // Bench by one Target/roll, with no score change.
+    if (unmarkedFlats.length) {
+      const source = unmarkedFlats[0];
+      out.push({
+        key: "flatToFine",
+        label: "Flat stat → Fine flat stat",
+        sourceLabel: source.label,
+        targetLabel: FLAT_LABELS[source.key] + " (Fine)",
+        scoreDelta: 0,
+        benchDelta: addDelta,
+        bestCaseBonus: 0,
+        detail: "Bench −" + fmt(target) + " (fine flat base roll) · +0.00 pts",
+      });
     }
     return out;
   }

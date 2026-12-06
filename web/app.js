@@ -589,7 +589,8 @@
     });
     FLAT_STAT_KEYS.forEach(function (key) {
       if (data.flats[key] && data.flats[key].present && data.flatRolls[key] === 0) {
-        eligible.push(FLAT_LABELS[key] + " (base roll only)");
+        const cat = normalizeFlatCategory(data.flats[key].category, data.flats[key].good);
+        eligible.push(FLAT_LABELS[key] + " (" + (cat === "none" ? "none, " : "") + "base roll only)");
       }
     });
 
@@ -622,16 +623,25 @@
         fmt(bench - gem.flat.benchReduction) + "</strong> after mod</span>" +
         "</div>";
     }
-    if (!gem || (!gem.score && !gem.flat)) {
+    if (gem && gem.fine) {
+      const bench = rollsAt(profile, stage) * target - flatAdjustment;
+      live +=
+        '<div class="modgem-live-row">' +
+        "<span>Score points <strong>+0.00</strong></span>" +
+        "<span>Bench <strong>" + fmt(bench) + "</strong> → <strong>" +
+        fmt(bench - gem.fine.benchReduction) + "</strong> after mod (flat → Fine)</span>" +
+        "</div>";
+    }
+    if (!gem || (!gem.score && !gem.flat && !gem.fine)) {
       live += '<div class="modgem-live-empty">' + reason + "</div>";
     }
     els.modGemLive.innerHTML = live;
 
     if (gem) {
       const modeText = state.modGemMode === "same" ? "Same stat" : "Any stat";
-      const gain = gem.flat && !gem.score
-        ? "−" + fmt(gem.flat.benchReduction) + " Bench"
-        : "+" + fmt(gem.points) + " pts";
+      const benchOnly = !gem.score && (gem.flat || gem.fine);
+      const reduction = gem.flat ? gem.flat.benchReduction : gem.fine ? gem.fine.benchReduction : 0;
+      const gain = benchOnly ? "−" + fmt(reduction) + " Bench" : "+" + fmt(gem.points) + " pts";
       els.modPlan.innerHTML =
         '<div class="mod-plan-head"><strong>Greater mod gem · ' + modeText +
         '</strong><span>1 base roll kept</span></div>' +
@@ -693,7 +703,9 @@
       const parts = baseParts.slice();
       if (conv.benchDelta) {
         parts.push({
-          label: conv.benchDelta > 0 ? "mod: flat removed" : "mod: flat added",
+          label: conv.key === "flatToFine"
+            ? "mod: flat marked Fine"
+            : conv.benchDelta > 0 ? "mod: flat removed" : "mod: flat added",
           points: -conv.benchDelta,
         });
       }

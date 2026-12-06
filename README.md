@@ -80,11 +80,12 @@ Every substat on the gear can be the **source** — percentage stats and flat AT
 
 **Targets** are empty percentage stats (ATK / HP / DEF / EFF / ER), SPD, Crit Damage, **Crit Chance** (Greater 2–4, worth 6.40 pts at Lv 85), and flat ATK / HP / DEF not already on the gear. A same-stat mod keeps the higher of the old and new values. Only **one** conversion is projected per gear.
 
-The tab does its own **live calculation at the gear's current enhancement stage**: gear score, remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a flat target scores **0 points** but adds a flat, lowering the Bench by one Target/roll even when another flat is already present (e.g. `Bench 54.72 → 48.64 after mod`). Reachability on the Calculator tab stays raw, so these gem results are shown only here. Beside the calculation, the tab shows one **benchmark reachability table per conversion type that is actually possible** for the current gear and stage:
+The tab does its own **live calculation at the gear's current enhancement stage**: gear score, remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a flat target scores **0 points** but adds a flat, lowering the Bench by one Target/roll even when another flat is already present (e.g. `Bench 54.72 → 48.64 after mod`). An **unmarked flat → Fine flat** conversion is shown the same way — the flat stays, but its base roll now lowers the Bench by one Target/roll. Reachability on the Calculator tab stays raw, so these gem results are shown only here. Beside the calculation, the tab shows one **benchmark reachability table per conversion type that is actually possible** for the current gear and stage:
 
 1. **Flat stat → %** — the flat is removed, so its one Target/roll Bench reduction is added back when the converted flat is marked Good or Fine (a marked source is preferred; an unmarked one restores nothing); the new stat's max points are added to the score.
 2. **% → Flat stat** — a flat is added, so the Bench drops by one Target/roll in every case (the mod-added flat is unmarked but still counts); the source's score points are removed.
 3. **% → %** (or flat → flat) — the Bench is unchanged; only positive score gains are shown (flat → flat has no gain and is omitted). Additional flats from a mod always lower the Bench, even when flats are already present.
+4. **Flat stat → Fine flat stat** — an **unmarked** flat at its base roll is re-marked Fine; score stays at zero and the Bench drops by one Target/roll for the newly counted base roll. A flat already marked Good or Fine cannot be a source for this conversion.
 
 Each table uses the same Stage / Rolls / Bench / Best case / Result columns as the Calculator tab, with its own conversion flow and note. The Calculator tab remains raw — these conversion tables are shown only here.
 
@@ -92,6 +93,7 @@ Each table uses the same Stage / Rolls / Bench / Best case / Result columns as t
 gem points      = highest (new points − old points) over eligible sources and targets, floored at zero
 projected score = current gear score + gem points
 flat conversion = 0 score points, Bench − Target / roll for every % → flat conversion
+fine conversion = 0 score points, Bench − Target / roll for unmarked flat → Fine flat
 ```
 
 All calculations use full precision — scoring weights are exact fractions (`8/5`, `8/7`, `10/9`, `5/3`, `5/4`) — and rounding happens only when numbers are displayed.

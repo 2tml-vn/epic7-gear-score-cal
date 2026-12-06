@@ -679,12 +679,12 @@ test("deriveFromSlots rejects duplicates and invalid picks", () => {
   assert.equal(countPresentFlats(d.flats), 0);
 });
 
-test("modConversions describes the three conversion categories", () => {
+test("modConversions describes the four conversion categories", () => {
   const p = getProfile(85);
   const stats = Object.assign(blankStats(), { atk: 4 });
   const flats = normalizeFlats({ hp: { present: true, good: false } });
   const out = modConversions(p, stats, blankRolls(), flats, blankFlatRolls(), 0);
-  assert.deepEqual(out.map(function (c) { return c.key; }), ["flatToPct", "pctToFlat", "sameType"]);
+  assert.deepEqual(out.map(function (c) { return c.key; }), ["flatToPct", "pctToFlat", "sameType", "flatToFine"]);
 
   const flatToPct = out.find(function (c) { return c.key === "flatToPct"; });
   assert.equal(flatToPct.benchDelta, 0); // an unmarked flat was not lowering Bench
@@ -815,6 +815,53 @@ test("mod gem adds always lower Bench; only removing a good flat restores it", (
   assert.equal(gem.flat.benchReduction, 6.08);
 });
 
+test("an unmarked flat can be modded into a Fine flat", () => {
+  const p = getProfile(85);
+  const stats = blankStats();
+  const none = normalizeFlats({ hp: { present: true, category: "none" } });
+
+  const any = bestGreaterModGain("any", p, stats, blankRolls(), 0, none, blankFlatRolls());
+  assert.ok(any.fine);
+  assert.equal(any.fine.sourceKey, "hp");
+  assert.equal(any.fine.sourceLabel, "Flat HP");
+  assert.equal(any.fine.targetKey, "hp");
+  assert.equal(any.fine.targetLabel, "Flat HP (Fine)");
+  assert.equal(any.fine.benchReduction, 6.08);
+  assert.equal(any.fine.points, 0);
+  assert.equal(any.benchReduction, 6.08);
+  assert.equal(any.sourceLabel, "Flat HP");
+  // The score conversion (flat -> ATK%) remains the primary plan; the Fine
+  // conversion is shown alongside it.
+  assert.ok(any.score);
+  assert.equal(any.targetKey, "atk");
+
+  // It is a same-stat conversion, so Same-stat mode allows it too.
+  const same = bestGreaterModGain("same", p, stats, blankRolls(), 0, none, blankFlatRolls());
+  assert.ok(same.fine);
+  assert.equal(same.fine.benchReduction, 6.08);
+  assert.equal(bestGreaterModGain("off", p, stats, blankRolls(), 0, none, blankFlatRolls()), null);
+  assert.equal(bestGreaterModGain("any", getProfile(88), stats, blankRolls(), 0, none, blankFlatRolls()), null);
+
+  // Marked flats and flats with added rolls cannot be the source.
+  const good = normalizeFlats({ hp: { present: true, category: "good" } });
+  const fine = normalizeFlats({ hp: { present: true, category: "fine" } });
+  const goodGem = bestGreaterModGain("any", p, stats, blankRolls(), 0, good, blankFlatRolls());
+  const fineGem = bestGreaterModGain("any", p, stats, blankRolls(), 0, fine, blankFlatRolls());
+  assert.equal(goodGem.fine, null); // a marked flat can still be a score source
+  assert.equal(fineGem.fine, null);
+  assert.equal(bestGreaterModGain("any", p, stats, blankRolls(), 0, none, { atk: 0, hp: 1, def: 0 }), null);
+
+  // A custom Target / roll scales the Bench reduction.
+  assert.equal(bestGreaterModGain("any", p, stats, blankRolls(), 0, none, blankFlatRolls(), 7).fine.benchReduction, 7);
+
+  // A score conversion can be projected alongside it; it remains primary.
+  const withPct = Object.assign(blankStats(), { atk: 4 });
+  const both = bestGreaterModGain("any", p, withPct, blankRolls(), 0, none, blankFlatRolls());
+  assert.ok(both.score);
+  assert.ok(both.fine);
+  assert.equal(both.sourceKey, both.score.sourceKey); // score conversion stays primary
+});
+
 test("mod gem restores a Fine flat's base roll and prefers marked sources", () => {
   const p = getProfile(85);
   const stats = Object.assign(blankStats(), { atk: 4 });
@@ -841,4 +888,41 @@ test("mod gem restores a Fine flat's base roll and prefers marked sources", () =
   });
   assert.equal(convFor(both).sourceLabel, "Flat HP");
   assert.equal(convFor(both).benchDelta, 6.08);
+});
+
+test("modConversions offers unmarked flat -> Fine flat with a Bench drop", () => {
+  const p = getProfile(85);
+  const stats = Object.assign(blankStats(), { atk: 4 });
+  const convFor = (flats, flatRolls) =>
+    modConversions(p, stats, blankRolls(), flats, flatRolls || blankFlatRolls(), 0);
+  const none = normalizeFlats({ hp: { present: true, category: "none" } });
+
+  const out = convFor(none);
+  assert.deepEqual(out.map((c) => c.key), ["flatToPct", "pctToFlat", "sameType", "flatToFine"]);
+  const fineConv = out.find((c) => c.key === "flatToFine");
+  assert.equal(fineConv.sourceLabel, "Flat HP");
+  assert.equal(fineConv.targetLabel, "Flat HP (Fine)");
+  assert.equal(fineConv.scoreDelta, 0);
+  assert.equal(fineConv.benchDelta, -6.08);
+  assert.equal(fineConv.detail, "Bench −6.08 (fine flat base roll) · +0.00 pts");
+
+  // Marked flats, rolled flats and absent flats cannot be the source.
+  const good = normalizeFlats({ hp: { present: true, category: "good" } });
+  const fine = normalizeFlats({ hp: { present: true, category: "fine" } });
+  assert.equal(convFor(good).some((c) => c.key === "flatToFine"), false);
+  assert.equal(convFor(fine).some((c) => c.key === "flatToFine"), false);
+  assert.equal(convFor(none, { atk: 0, hp: 1, def: 0 }).some((c) => c.key === "flatToFine"), false);
+  assert.equal(convFor(normalizeFlats()).some((c) => c.key === "flatToFine"), false);
+
+  // The delta lowers Bench by one target but leaves best-case untouched.
+  const args = [p, 0, 4, true, undefined, 1, blankFlatRolls(), none];
+  const base = buildReachability.apply(null, args);
+  const modded = buildReachability.apply(null, args.concat([{
+    scoreDelta: fineConv.scoreDelta,
+    benchDelta: fineConv.benchDelta,
+    bestCaseBonus: fineConv.bestCaseBonus,
+  }]));
+  assert.equal(round2(base[5].benchmark), 54.72); // unmarked flat has no effect
+  assert.equal(round2(modded[5].benchmark), 48.64);
+  assert.equal(modded[5].bestCase, base[5].bestCase);
 });
