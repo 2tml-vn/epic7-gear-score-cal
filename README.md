@@ -100,9 +100,11 @@ All calculations use full precision — scoring weights are exact fractions (`8/
 
 ### Inventory tab
 
-**Save current gear** on the Inventory tab stores a full snapshot of the gear on the Calculator tab: level, enhancement stage, all four slots (base values, added rolls and flat categories), and both profiles' Target / roll values. New entries are named `Gear 1`, `Gear 2`, ... ; the name field in the list is editable and each entry has a delete button. The inventory is saved with the rest of the app state, so it survives restarts.
+**Save to inventory** sits in the Calculator setup bar and is enabled only at displayed enhancement `+15`; below that it is disabled. Saving stores a full snapshot: level, enhancement stage, all four slots (base values, added rolls and flat categories), and both profiles' Target / roll values. New entries are named `Gear 1`, `Gear 2`, ... ; the name field in the list is editable and each entry has a delete button. The inventory is saved with the rest of the app state, so it survives restarts.
 
-Clicking a saved gear opens a read-only detail panel with its level, stage, Target / roll, score, current Bench and occupied-slot count, followed by **every possible Greater mod conversion for that gear** — the same Stage / Rolls / Bench / Best case / Result tables as the Mod gem tab, computed from the saved snapshot and independent of the current mode toggle. **Load into calculator** copies that snapshot back into the Calculator and opens the Mod gem tab for further editing; it does not delete the inventory entry.
+The list can be sorted by **Saved order**, **Name**, or **Score (high → low)**. Every row shows a compact substat signature in addition to its level/stage/score, so pieces can be identified while scanning without opening them.
+
+Clicking a saved gear opens a read-only detail panel with its level, stage, Target / roll, score, current Bench and occupied-slot count, followed by **compact substat lines** showing each raw base value, its effective total and roll count (e.g. `ATK% 4 → 15 (+2 rolls)`), and flats with their category and roll count (`Flat HP (Fine) base roll + 1 roll`). After that comes **every possible Greater mod conversion for that gear** — the same Stage / Rolls / Bench / Best case / Result tables as the Mod gem tab, computed from the saved snapshot and independent of the current mode toggle. **Load into calculator** copies that snapshot back into the Calculator and opens the Mod gem tab for further editing; it does not delete the inventory entry.
 
 ## Run from source
 

@@ -49,6 +49,7 @@
     view: "calculator",
     modGemMode: "any",
     inventory: [],
+    inventorySort: "saved",
     selectedInventoryId: null,
   };
 
@@ -70,6 +71,7 @@
     modGemLive: document.getElementById("mod-gem-live"),
     modPlan: document.getElementById("mod-plan"),
     saveToInventory: document.getElementById("save-to-inventory"),
+    inventorySort: document.getElementById("inventory-sort"),
     inventoryList: document.getElementById("inventory-list"),
     inventoryDetail: document.getElementById("inventory-detail"),
     inventoryDetailTables: document.getElementById("inventory-detail-tables"),
@@ -792,6 +794,10 @@
   }
 
   function addToInventory() {
+    if (effectiveStage(state.stage, totalRollCount()) !== 15) {
+      flashStatus("Save at +15", false);
+      return;
+    }
     const id = "gear-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
     state.inventory.push(Object.assign({ id: id, name: nextGearName() }, gearSnapshot()));
     state.selectedInventoryId = id;
@@ -806,29 +812,67 @@
     return state.inventory.find(function (item) { return item.id === state.selectedInventoryId; }) || null;
   }
 
-  function gearSummary(item) {
+  function gearScore(item) {
     const profile = getProfile(item.level);
-    if (!profile) return "Unsupported gear";
+    if (!profile) return 0;
     const data = deriveFromSlots(item.slots);
-    const score = computeScore(profile, effectiveStats(data.stats, data.plusThree));
-    const stage = effectiveStage(item.stage, rollCountFromSlots(item.slots));
-    return profile.label + " · " + formatStage(stage) + " · " + fmt(score.total) + " pts";
+    return computeScore(profile, effectiveStats(data.stats, data.plusThree)).total;
+  }
+
+  // Compact substat lines: raw base value, effective total and roll count for
+  // percentage stats; category and roll count for flats.
+  function gearSubstatLines(item, data) {
+    data = data || deriveFromSlots(item.slots);
+    const lines = [];
+    STATS.forEach(function (stat) {
+      const base = parseValue(data.stats[stat.key]);
+      if (base <= 0) return;
+      const rolls = Array.isArray(data.plusThree[stat.key]) ? data.plusThree[stat.key] : [];
+      const total = base + rolls.reduce(function (sum, roll) { return sum + parseValue(roll); }, 0);
+      const suffix = rolls.length
+        ? " → " + fmt(total) + " (+" + rolls.length + " roll" + (rolls.length === 1 ? "" : "s") + ")"
+        : "";
+      lines.push(stat.label + stat.suffix + " " + fmt(base) + suffix);
+    });
+    FLAT_STAT_KEYS.forEach(function (key) {
+      const flat = data.flats[key];
+      if (!flat || !flat.present) return;
+      const category = normalizeFlatCategory(flat.category, flat.good);
+      const rolls = Number(data.flatRolls[key]) || 0;
+      const label = FLAT_LABELS[key] +
+        (category === "none" ? "" : " (" + (category === "good" ? "Good" : "Fine") + ")");
+      lines.push(label + " base roll" + (rolls ? " + " + rolls + " roll" + (rolls === 1 ? "" : "s") : ""));
+    });
+    return lines;
   }
 
   function renderInventoryList() {
     if (!state.inventory.length) {
       els.inventoryList.innerHTML =
-        '<p class="inventory-empty">No saved gears yet. Use <strong>Save current gear</strong> to add the gear from the Calculator tab.</p>';
+        '<p class="inventory-empty">No saved gears yet. Use <strong>Save to inventory</strong> on the Calculator tab at +15.</p>';
       return;
     }
-    els.inventoryList.innerHTML = state.inventory.map(function (item) {
+    const items = state.inventory.slice();
+    if (state.inventorySort === "name") {
+      items.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    } else if (state.inventorySort === "score") {
+      items.sort(function (a, b) { return gearScore(b) - gearScore(a); });
+    }
+    els.inventoryList.innerHTML = items.map(function (item) {
       const selected = item.id === state.selectedInventoryId;
+      const profile = getProfile(item.level);
+      const stage = effectiveStage(item.stage, rollCountFromSlots(item.slots));
+      const signature = gearSubstatLines(item).join(" · ");
       return (
         '<div class="inventory-item' + (selected ? " is-selected" : "") + '" data-id="' + escapeHtml(item.id) + '">' +
         '<div class="inventory-item-main">' +
         '<input class="inventory-name" data-role="inventory-name" data-id="' + escapeHtml(item.id) +
         '" value="' + escapeHtml(item.name) + '" aria-label="Gear name" />' +
-        '<span class="inventory-meta">' + escapeHtml(gearSummary(item)) + "</span>" +
+        '<span class="inventory-meta">' +
+        escapeHtml((profile ? profile.label + " · " + formatStage(stage) + " · " : "") +
+          fmt(gearScore(item)) + " pts") +
+        "</span>" +
+        '<span class="inventory-substats">' + escapeHtml(signature || "No substats") + "</span>" +
         "</div>" +
         '<button class="inventory-delete" type="button" data-role="inventory-delete" data-id="' + escapeHtml(item.id) +
         '" aria-label="Delete ' + escapeHtml(item.name) + '" title="Delete this gear">×</button>' +
@@ -871,6 +915,11 @@
       "<span>Gear score <strong>" + fmt(score.total) + "</strong></span>" +
       "<span>Bench now <strong>" + fmt(rollsAt(profile, stage) * target - flatAdjustment) + "</strong></span>" +
       "<span>Substats <strong>" + occupied + " / 4</strong></span>" +
+      "</div>" +
+      '<div class="inventory-substat-lines">' +
+      gearSubstatLines(item, data).map(function (line) {
+        return '<div class="inventory-substat-line">' + escapeHtml(line) + "</div>";
+      }).join("") +
       "</div>" +
       '<p class="hint">All possible Greater mod conversions for this gear. One gem per gear; each table shows its own Bench and best case.</p>';
 
@@ -944,6 +993,10 @@
 
     setSelected(els.levelControl, "level", state.level, false);
     setSelected(els.enhanceControl, "stage", displayStage, false);
+    els.saveToInventory.disabled = displayStage !== 15;
+    els.saveToInventory.title = displayStage === 15
+      ? "Save this +15 gear to the inventory"
+      : "Only +15 gear can be saved to the inventory";
     els.modGemControl.querySelectorAll("button").forEach(function (btn) {
       btn.disabled = profile.level !== 85;
       btn.title = profile.level !== 85 ? "Mod gems only apply to Lv 85 gear" : "";
@@ -1042,6 +1095,7 @@
           }),
         };
       }),
+      inventorySort: state.inventorySort,
       theme: state.theme,
       view: state.view,
       modGemMode: state.modGemMode,
@@ -1153,6 +1207,9 @@
     if (["off", "same", "any"].indexOf(saved.modGemMode) !== -1) state.modGemMode = saved.modGemMode;
     if (Array.isArray(saved.inventory)) {
       state.inventory = saved.inventory.map(normalizeInventoryItem).filter(Boolean);
+    }
+    if (["saved", "name", "score"].indexOf(saved.inventorySort) !== -1) {
+      state.inventorySort = saved.inventorySort;
     }
     if (state.inventory.length && !state.inventory.some(function (item) {
       return item.id === state.selectedInventoryId;
@@ -1376,6 +1433,12 @@
   });
 
   els.saveToInventory.addEventListener("click", addToInventory);
+
+  els.inventorySort.addEventListener("change", function (event) {
+    state.inventorySort = event.target.value;
+    renderInventory();
+    scheduleSave();
+  });
 
   els.inventoryList.addEventListener("click", function (event) {
     const del = event.target.closest('[data-role="inventory-delete"]');

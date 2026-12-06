@@ -1754,6 +1754,10 @@ html[data-theme="light"] .icon-sun {
   gap: 14px;
 }
 
+.setup-save {
+  margin-left: auto;
+}
+
 .inventory-layout {
   display: grid;
   grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
@@ -1771,6 +1775,26 @@ html[data-theme="light"] .icon-sun {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.inventory-list-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.inventory-sort {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
 }
 
 .inventory-item {
@@ -1825,6 +1849,15 @@ html[data-theme="light"] .icon-sun {
   color: var(--muted);
   font-family: var(--mono);
   font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inventory-substats {
+  overflow: hidden;
+  color: var(--accent-2);
+  font-family: var(--mono);
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1892,6 +1925,24 @@ html[data-theme="light"] .icon-sun {
 .inventory-stats strong {
   color: var(--text);
   font-family: var(--mono);
+}
+
+.inventory-substat-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.inventory-substat-line {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
 .inventory-tables {

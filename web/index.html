@@ -71,6 +71,7 @@
               <span id="roll-count" class="roll-count">4 / 9</span>
               <span class="roll-label">rolls</span>
             </div>
+            <button id="save-to-inventory" class="button primary setup-save" type="button" title="Save this gear to the inventory (available at +15)">Save to inventory</button>
           </div>
 
           <div class="add-roll-panel sheet-panel">
@@ -184,13 +185,20 @@
           <div class="view-heading inventory-heading">
             <div>
               <h2>Inventory</h2>
-              <p>Save a gear, then review every possible Greater mod conversion for any saved piece.</p>
+              <p>Review the substats and every possible Greater mod conversion of any saved +15 gear.</p>
             </div>
-            <button id="save-to-inventory" class="button primary" type="button" title="Save the current gear into the inventory">Save current gear</button>
           </div>
           <div class="inventory-layout">
             <div class="sheet-panel inventory-list-panel">
               <div class="panel-heading compact"><h2>Saved gears</h2></div>
+              <div class="inventory-list-bar">
+                <label class="setup-label" for="inventory-sort">Sort</label>
+                <select id="inventory-sort" class="inventory-sort" aria-label="Sort saved gears">
+                  <option value="saved">Saved order</option>
+                  <option value="name">Name</option>
+                  <option value="score">Score (high → low)</option>
+                </select>
+              </div>
               <div id="inventory-list" class="inventory-list"></div>
             </div>
             <div class="sheet-panel inventory-detail-panel">
