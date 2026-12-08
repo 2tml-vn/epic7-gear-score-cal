@@ -377,7 +377,7 @@
     });
   }
 
-  function syncAddRollControls(profile, displayStage, score) {
+  function syncAddRollControls(profile, displayStage, scoreTotal) {
     const occupied = state.slots
       .map(function (slot, index) { return { slot: slot, index: index }; })
       .filter(function (entry) { return Boolean(entry.slot.kind); });
@@ -432,7 +432,7 @@
       panel.tallyCount.textContent = String(totalRollCount());
       panel.tallyStage.textContent = formatStage(displayStage);
       panel.tallyRolls.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
-      panel.tallyScore.textContent = fmt(score.total);
+      panel.tallyScore.textContent = fmt(scoreTotal);
       panel.hint.textContent = occupied.length === 0
         ? "Pick a substat into a slot first."
         : full
@@ -555,13 +555,13 @@
     rowsEl = rowsEl || els.reachRows;
     noteEl = noteEl || els.reachNote;
     function benchTitle(row) {
-      const base = row.rolls + " rolls × " + fmt(detail.target);
-      if (!detail.parts.length) return base + " = " + fmt(row.benchmark) + " Bench";
-      let text = base + " = " + fmt(row.rolls * detail.target);
+      const base = row.rolls + " rolls × " + fmt(detail.target) + " = " + fmt(row.benchmark) + " Bench";
+      if (!detail.parts.length) return base;
+      let text = base + "\nScore includes +" + fmt(detail.adjustment) + " from marked flats:";
       detail.parts.forEach(function (part) {
-        text += "\n− " + fmt(part.points) + " " + part.label;
+        text += "\n+ " + fmt(part.points) + " " + part.label;
       });
-      return text + "\n= " + fmt(row.benchmark) + " Bench";
+      return text;
     }
 
     rowsEl.innerHTML = rows
@@ -594,14 +594,15 @@
       note = "This gear is at +15; no further upgrades remain.";
     }
     if (detail.adjustment > 0) {
-      note += " The flat stat adjustment of " + fmt(detail.adjustment) +
-        " pts lowers every Bench value; the gear score is unchanged.";
+      note += " Marked flats add " + fmt(detail.adjustment) +
+        " pts to the gear score and every best-case score; the Bench is unchanged.";
     }
     if (detail.extraNote) note += " " + detail.extraNote;
     noteEl.textContent = note;
   }
 
   function renderModGemTab(profile, score, hasStats, stage, target, flatAdjustment, data) {
+    const gearScore = score.total + flatAdjustment;
     const remaining = totalRolls(profile) - rollsAt(profile, stage);
     const flatCount = countPresentFlats(data.flats);
     const usable = profile.level === 85 && state.modGemMode !== "off" && (hasStats || flatCount > 0);
@@ -641,7 +642,7 @@
     let live =
       '<div class="modgem-live-head">Live at ' + formatStage(stage) + "</div>" +
       '<div class="modgem-live-row">' +
-      "<span>Gear score <strong>" + fmt(score.total) + "</strong></span>" +
+      "<span>Gear score <strong>" + fmt(gearScore) + "</strong></span>" +
       "<span>Remaining rolls <strong>" + remaining + "</strong></span>" +
       "<span>Eligible sources <strong>" + (eligible.length ? eligible.join(", ") : "none") + "</strong></span>" +
       "</div>";
@@ -649,25 +650,23 @@
       live +=
         '<div class="modgem-live-row">' +
         "<span>Gem points <strong>+" + fmt(gem.points) + "</strong></span>" +
-        "<span>Projected with gem <strong>" + fmt(score.total + gem.points) + "</strong></span>" +
+        "<span>Projected with gem <strong>" + fmt(gearScore + gem.points) + "</strong></span>" +
         "</div>";
     }
     if (gem && gem.flat) {
-      const bench = rollsAt(profile, stage) * target - flatAdjustment;
       live +=
         '<div class="modgem-live-row">' +
-        "<span>Score points <strong>+0.00</strong></span>" +
-        "<span>Bench <strong>" + fmt(bench) + "</strong> → <strong>" +
-        fmt(bench - gem.flat.benchReduction) + "</strong> after mod</span>" +
+        "<span>Score points <strong>+" + fmt(gem.flat.scoreBonus) + "</strong></span>" +
+        "<span>Gear score <strong>" + fmt(gearScore) + "</strong> → <strong>" +
+        fmt(gearScore + gem.flat.scoreBonus) + "</strong> after mod</span>" +
         "</div>";
     }
     if (gem && gem.fine) {
-      const bench = rollsAt(profile, stage) * target - flatAdjustment;
       live +=
         '<div class="modgem-live-row">' +
-        "<span>Score points <strong>+0.00</strong></span>" +
-        "<span>Bench <strong>" + fmt(bench) + "</strong> → <strong>" +
-        fmt(bench - gem.fine.benchReduction) + "</strong> after mod (flat → Fine)</span>" +
+        "<span>Score points <strong>+" + fmt(gem.fine.scoreBonus) + "</strong></span>" +
+        "<span>Gear score <strong>" + fmt(gearScore) + "</strong> → <strong>" +
+        fmt(gearScore + gem.fine.scoreBonus) + "</strong> after mod (flat → Fine)</span>" +
         "</div>";
     }
     if (!gem || (!gem.score && !gem.flat && !gem.fine)) {
@@ -677,9 +676,9 @@
 
     if (gem) {
       const modeText = state.modGemMode === "same" ? "Same stat" : "Any stat";
-      const benchOnly = !gem.score && (gem.flat || gem.fine);
-      const reduction = gem.flat ? gem.flat.benchReduction : gem.fine ? gem.fine.benchReduction : 0;
-      const gain = benchOnly ? "−" + fmt(reduction) + " Bench" : "+" + fmt(gem.points) + " pts";
+      const flatOnly = !gem.score && (gem.flat || gem.fine);
+      const bonus = gem.flat ? gem.flat.scoreBonus : gem.fine ? gem.fine.scoreBonus : 0;
+      const gain = flatOnly ? "+" + fmt(bonus) + " pts" : "+" + fmt(gem.points) + " pts";
       els.modPlan.innerHTML =
         '<div class="mod-plan-head"><strong>Greater mod gem · ' + modeText +
         '</strong><span>1 base roll kept</span></div>' +
@@ -739,13 +738,13 @@
 
     const baseParts = flatAdjustmentParts(profile, data.flats, data.flatRolls, target);
     conversions.forEach(function (conv, index) {
-      const parts = baseParts.slice();
-      if (conv.benchDelta) {
+      const parts = baseParts.filter(function (part) {
+        return part.key !== conv.sourceFlatKey;
+      });
+      if (conv.flatBonusAdded) {
         parts.push({
-          label: conv.key === "flatToFine"
-            ? "mod: flat marked Fine"
-            : conv.benchDelta > 0 ? "mod: flat removed" : "mod: flat added",
-          points: -conv.benchDelta,
+          label: conv.key === "flatToFine" ? "mod: flat marked Fine" : "mod: fine flat added",
+          points: conv.flatBonusAdded,
         });
       }
       const rows = buildReachability(
@@ -770,7 +769,7 @@
         {
           target: target,
           parts: parts,
-          adjustment: flatAdjustment - conv.benchDelta,
+          adjustment: flatAdjustment + (conv.flatBonusAdded || 0) - (conv.flatBonusRemoved || 0),
           extraNote: conv.detail,
         },
         container.querySelector('[data-conversion-rows="' + index + '"]'),
@@ -833,7 +832,8 @@
     const profile = getProfile(item.level);
     if (!profile) return 0;
     const data = deriveFromSlots(item.slots);
-    return computeScore(profile, effectiveStats(data.stats, data.plusThree)).total;
+    const base = computeScore(profile, effectiveStats(data.stats, data.plusThree)).total;
+    return base + resolveFlatAdjustment(profile, countPresentFlats(data.flats), profile.perRoll, data.flatRolls, data.flats);
   }
 
   // Compact substat lines: raw base value, effective total and roll count for
@@ -929,8 +929,8 @@
       '<button class="button primary" type="button" data-role="inventory-load" data-id="' + escapeHtml(item.id) +
       '">Load into calculator</button></div></div>' +
       '<div class="inventory-stats">' +
-      "<span>Gear score <strong>" + fmt(score.total) + "</strong></span>" +
-      "<span>Bench now <strong>" + fmt(rollsAt(profile, stage) * target - flatAdjustment) + "</strong></span>" +
+      "<span>Gear score <strong>" + fmt(score.total + flatAdjustment) + "</strong></span>" +
+      "<span>Bench now <strong>" + fmt(rollsAt(profile, stage) * target) + "</strong></span>" +
       "<span>Substats <strong>" + occupied + " / 4</strong></span>" +
       "</div>" +
       '<div class="inventory-substat-lines">' +
@@ -1027,17 +1027,18 @@
       els.targetPerRoll.value = String(state.perRoll[profile.key]);
     }
     els.rollCount.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
-    els.totalScore.textContent = fmt(score.total);
+    els.totalScore.textContent = fmt(score.total + flatAdjustment);
 
     renderSlots(profile, score);
     els.flatNote.hidden = flatAdjustment === 0;
     els.flatNote.textContent = flatAdjustment > 0
-      ? "Flat stats do not change this score; Good flats count their base roll plus added rolls, Fine flats count only their base roll. Marked flats lower every Bench value by " +
+      ? "Each counted flat roll adds " + fmt(profile.maxRollPoints) +
+        " points to the gear score (Good: base roll plus added rolls; Fine: base roll only). Marked flats add " +
         fmt(flatAdjustment) + " (" +
-        flatParts.map(function (part) { return part.label + " = " + fmt(part.points); }).join("; ") + ")."
+        flatParts.map(function (part) { return part.label + " = " + fmt(part.points); }).join("; ") + "). The Bench is unchanged."
       : "";
 
-    syncAddRollControls(profile, displayStage, score);
+    syncAddRollControls(profile, displayStage, score.total + flatAdjustment);
     renderRollLog();
     const reachRows = buildReachability(
       profile,

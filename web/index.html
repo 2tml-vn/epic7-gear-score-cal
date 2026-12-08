@@ -130,7 +130,7 @@
                 </table>
               </div>
               <p id="flat-note" class="flat-note" hidden></p>
-              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, flats lower the Bench values in reachability, not this score: a flat's base roll costs one Target / roll, and added rolls count only on a flat marked Good. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
+              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, each counted flat roll adds 8 points to the gear score and best-case score: a Good flat counts its base roll plus added rolls, a Fine flat counts only its base roll. The Bench stays at rolls × Target / roll. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
             </div>
 
             <div class="side-column">
@@ -202,7 +202,7 @@
               </div>
               <div id="mod-gem-live" class="modgem-live"></div>
               <div id="mod-plan" class="mod-plan"></div>
-              <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a flat target scores zero points but lowers the Bench by one Target / roll. One gem per gear. Reachability on the Calculator tab is raw.</p>
+              <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a mod-added Fine flat gives +8 gear score. One gem per gear. Reachability on the Calculator tab is raw.</p>
             </div>
             <div class="modgem-conversion-column" id="modgem-conversions"></div>
           </div>
@@ -262,7 +262,7 @@
                     <tr><td>SPD</td><td>2.000</td><td>2.000</td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>Crit Chance %</td><td>1.600 <span class="muted">(8/5)</span></td><td>1.667 <span class="muted">(5/3)</span></td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>Crit Damage %</td><td>1.143 <span class="muted">(8/7)</span></td><td>1.250 <span class="muted">(5/4)</span></td><td>8.00</td><td>10.00</td></tr>
-                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: lowers Bench, not gear score — Good: base roll + added rolls; Fine: base roll only; none: no effect</td></tr>
+                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: each counted flat roll adds 8 to gear score — Good: base roll + added rolls; Fine: base roll only; none: no effect</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -307,10 +307,10 @@
                 <li><strong>Reachability</strong> = current score + remaining rolls × max roll value ≥ benchmark.</li>
                 <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 6.0857 ≈ 6.08</code>.</li>
                 <li>The Lv 88 target of 8.04 is the calibrated 10-point-system average per roll.</li>
-                <li>Main stats and set bonuses are not part of the score. On Lv 85, a flat lowers the Bench values but never the gear score only when marked: <strong>Good</strong> counts its base roll (one Target/roll, default 6.08) plus one more for every roll added into that flat; <strong>Fine</strong> counts only its base roll, so added rolls lower the Bench no further. Unmarked (<strong>none</strong>) flats have no Bench effect. Lv 88 ignores flats.</li>
-                <li>Examples with the default target: a Good flat with no added rolls lowers Bench by 6.08, with one added roll by 12.16, with two by 18.24; a Fine flat lowers it by 6.08 no matter how many rolls land on it. Hover any Bench number for its full calculation.</li>
-                <li>Each flat has its own category — none, Good or Fine — and marked flats stack: Good ATK and Fine HP lower the Bench by two Target/rolls before added rolls.</li>
-                <li>A roll can land on a present flat stat: it uses one of the nine rolls but adds no score. A mod conversion that turns a % stat into a flat always lowers Bench by one Target/roll, even when another flat is already present; converting away a Good or Fine flat adds that reduction back.</li>
+                <li>Main stats and set bonuses are not part of the weighted scores. On Lv 85, a marked flat adds 8 points to the gear score per counted roll: <strong>Good</strong> counts its base roll plus every roll added into that flat; <strong>Fine</strong> counts only its base roll, so added rolls give no further bonus. Unmarked (<strong>none</strong>) flats count for nothing. The Bench values are unchanged by flats. Lv 88 ignores flats.</li>
+                <li>Examples: a Good flat with no added rolls adds 8, with one added roll 16, with two 24; a Fine flat adds 8 no matter how many rolls land on it. The bonus also applies to best-case scores, so the reachability verdict is unchanged.</li>
+                <li>Each flat has its own category — none, Good or Fine — and marked flats stack: Good ATK and Fine HP add 16 to gear score before added rolls.</li>
+                <li>A roll can land on a present flat stat: it uses one of the nine rolls but adds no weighted substat value. A mod conversion that turns a % stat into a Fine flat gives +8 gear score; converting away a Good or Fine flat removes its +8 bonus.</li>
               </ul>
             </article>
 
@@ -333,8 +333,8 @@
                 <li>Lv 85 only. <strong>Off</strong> excludes the gem; <strong>Same stat</strong> rerolls one substat into itself; <strong>Any stat</strong> also allows a stat not already on the gear.</li>
                 <li>Any substat still at <strong>one base roll</strong> can be the source — percentage or flat, good or bad. An added roll of any kind disqualifies it; the sheet switches to another eligible substat.</li>
                 <li>Same-stat mods keep the higher value. Crit Chance is a valid target (Greater 2–4, worth 6.40 pts at Lv 85).</li>
-                <li>Targets are empty percentage stats, SPD, Crit Damage and Crit Chance, plus flat ATK / HP / DEF not already on the gear. A flat target adds zero score points but lowers the Bench by one Target / roll; it is shown as a Bench reduction.</li>
-                <li>An <strong>unmarked</strong> flat at one base roll can also be modded into a <strong>Fine</strong> flat: score stays at zero and the Bench drops by one Target / roll for the newly counted base roll. A flat already marked Good or Fine cannot be the source.</li>
+                <li>Targets are empty percentage stats, SPD, Crit Damage and Crit Chance, plus flat ATK / HP / DEF not already on the gear. A mod conversion to a <strong>Fine flat stat</strong> gives +8 gear score for the flat's base roll.</li>
+                <li>An <strong>unmarked</strong> flat at one base roll can also be modded into a <strong>Fine</strong> flat: gear score rises by 8 for the newly counted base roll. A flat already marked Good or Fine cannot be the source.</li>
                 <li>The projection is calculated live in the <strong>Mod gem</strong> tab at the gear's current stage, with full precision — rounding happens only for display. Reachability on the Calculator tab is raw.</li>
               </ul>
             </article>

@@ -360,13 +360,12 @@
   }
 
   // Flat ATK / HP / DEF only exist on Lv 85 Epic in this app. Their numeric
-  // value is irrelevant. Flat stats never change the gear score — they only
-  // lower the Bench values, because those rolls cannot contribute a scoring
-  // stat.
+  // value is irrelevant: each counted flat roll adds the maximum points of a
+  // percentage roll (8 on Lv 85) to the gear score, because that roll cannot
+  // land on a scoring substat. The Bench itself stays at rolls × target.
   //
-  // A Good flat costs one Target / roll for its base roll plus one more for
-  // every roll added into it. A Fine flat costs only one for its base roll;
-  // its added rolls do not lower the Bench. Unmarked flats and their rolls do
+  // A Good flat counts its base roll plus every roll added into it. A Fine
+  // flat counts only its base roll. Unmarked flats and their rolls count for
   // nothing. Every marked flat contributes, and the components stack.
   function flatRollCount(flatRolls, key) {
     const n = Number(flatRolls && flatRolls[key]);
@@ -375,18 +374,18 @@
 
   function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats) {
     if (!profile || profile.level !== 85) return 0;
-    const target = resolvePerRoll(profile, perRoll);
+    const points = profile.maxRollPoints;
     return countedFlatKeys(flats).reduce(function (sum, key) {
       const category = flatCategory(flats && flats[key]);
       const added = category === "good" ? flatRollCount(flatRolls, key) : 0;
-      return sum + (1 + added) * target;
+      return sum + (1 + added) * points;
     }, 0);
   }
 
-  // One Bench hover component per marked flat, in ATK / HP / DEF order.
+  // One score component per marked flat, in ATK / HP / DEF order.
   function flatAdjustmentParts(profile, flats, flatRolls, perRoll) {
     if (!profile || profile.level !== 85) return [];
-    const target = resolvePerRoll(profile, perRoll);
+    const points = profile.maxRollPoints;
     return countedFlatKeys(flats).map(function (key) {
       const category = flatCategory(flats && flats[key]);
       const added = category === "good" ? flatRollCount(flatRolls, key) : 0;
@@ -399,7 +398,7 @@
         good: category === "good",
         label: FLAT_LABELS[key] + " (" + (category === "good" ? "Good" : "Fine") + ") " + detail,
         added: added,
-        points: (1 + added) * target,
+        points: (1 + added) * points,
       };
     });
   }
@@ -444,7 +443,7 @@
     const added = plusThree || {};
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
-    const perRollTarget = resolvePerRoll(profile, perRoll);
+    const flatPoints = profile.maxRollPoints;
 
     const sources = [];
     STATS.forEach(function (stat) {
@@ -522,10 +521,10 @@
       });
     });
 
-    // A mod conversion that adds a flat always lowers the Bench by one
-    // Target/roll, even when flats are already present. A plain flat -> flat
-    // reroll has no score gain and is skipped; marking a flat Fine is handled
-    // separately below.
+    // A mod conversion that adds a flat always adds the maximum points of a
+    // percentage roll to the gear score, even when flats are already present.
+    // A plain flat -> flat reroll has no score gain and is skipped; marking a
+    // flat Fine is handled separately below.
     let bestFlat = null;
     if (mode === "any") {
       sources.forEach(function (source) {
@@ -540,16 +539,16 @@
           targetLabel: FLAT_LABELS[emptyFlats[0]],
           targetValue: 0,
           targetPoints: 0,
-          benchReduction: perRollTarget,
+          scoreBonus: flatPoints,
           points: 0,
         };
       });
     }
 
     // An unmarked flat can be modded into a Fine flat: the same flat stays,
-    // but its base roll now lowers the Bench by one Target/roll while the
-    // score stays at zero. This is a same-stat conversion, so both Same stat
-    // and Any stat modes allow it.
+    // but its base roll now adds the maximum percentage-roll points to the
+    // gear score. This is a same-stat conversion, so both Same stat and Any
+    // stat modes allow it.
     let bestFine = null;
     sources.forEach(function (source) {
       if (!source.isFlat || source.category !== "none") return;
@@ -563,7 +562,7 @@
         targetLabel: FLAT_LABELS[source.key] + " (Fine)",
         targetValue: 0,
         targetPoints: 0,
-        benchReduction: perRollTarget,
+        scoreBonus: flatPoints,
         points: 0,
       };
     });
@@ -574,25 +573,22 @@
       score: bestScore,
       flat: bestFlat,
       fine: bestFine,
-      benchReduction: bestFlat ? bestFlat.benchReduction : bestFine ? bestFine.benchReduction : 0,
+      scoreBonus: bestFlat ? bestFlat.scoreBonus : bestFine ? bestFine.scoreBonus : 0,
       eligibleKeys: sources.map(function (source) { return source.key; }),
     });
   }
 
   // The four conversion categories offered in the Mod gem tab. Each source
-  // must still be at one base roll. A conversion can change the Bench (adding,
-  // removing or marking a flat) and/or the score, so each table gets its own
-  // deltas.
+  // must still be at one base roll. A flat contributes the maximum points of
+  // a percentage roll to the gear score, so conversions that add, remove or
+  // mark a flat express that effect as a score delta.
   function modConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, perRoll) {
     if (!profile || profile.level !== 85) return [];
     const values = stats || {};
     const added = plusThree || {};
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
-    const target = resolvePerRoll(profile, perRoll);
-    // Adding a flat always lowers the Bench by one Target/roll. Removing one
-    // restores that only when the converted-away flat is marked Good or Fine.
-    const addDelta = -target;
+    const flatPoints = profile.maxRollPoints;
 
     const pctSources = STATS.filter(function (stat) {
       const rolls = Array.isArray(added[stat.key]) ? added[stat.key] : [];
@@ -621,12 +617,12 @@
         rank: category === "good" ? 0 : category === "fine" ? 1 : 2,
       };
     });
-    // Prefer a marked flat as the source so converting it away restores its
-    // base-roll Bench reduction; an unmarked flat restores nothing. Good is
+    // Prefer a marked flat as the source so converting it away removes its
+    // base-roll score bonus; an unmarked flat has no bonus to remove. Good is
     // preferred over Fine, then ATK / HP / DEF order is kept.
     flatSources.sort(function (a, b) { return a.rank - b.rank || a.index - b.index; });
     const sourceCategory = flatSources.length ? flatSources[0].category : "none";
-    const removeDelta = sourceCategory === "none" ? 0 : target;
+    const removedBonus = sourceCategory === "none" ? 0 : flatPoints;
     const unmarkedFlats = flatSources.filter(function (source) {
       return source.category === "none";
     });
@@ -654,30 +650,32 @@
 
     const out = [];
 
-    // A flat becomes a scoring stat: its Bench reduction is added back when
-    // the converted flat is marked Good or Fine, and the new stat's max
-    // points are gained.
+    // A flat becomes a scoring stat: the new stat's points are gained and a
+    // marked flat's score bonus is removed.
     if (flatSources.length && emptyStats.length) {
       let bestTarget = emptyStats[0];
       emptyStats.forEach(function (stat) {
         if (stat.points > bestTarget.points) bestTarget = stat;
       });
+      const delta = bestTarget.points - removedBonus;
       out.push({
         key: "flatToPct",
         label: "Flat stat → %",
         sourceLabel: flatSources[0].label,
         targetLabel: bestTarget.label,
-        scoreDelta: bestTarget.points,
-        benchDelta: removeDelta,
+        scoreDelta: delta,
+        benchDelta: 0,
         bestCaseBonus: 0,
-        detail: (removeDelta
-          ? "Bench +" + fmt(removeDelta) + " (" + sourceCategory + " flat removed) · "
-          : "Bench unchanged · ") + "+" + fmt(bestTarget.points) + " pts",
+        sourceFlatKey: flatSources[0].key,
+        flatBonusRemoved: removedBonus,
+        detail: (removedBonus
+          ? "Score −" + fmt(removedBonus) + " (flat bonus removed) · "
+          : "") + "+" + fmt(bestTarget.points) + " pts",
       });
     }
 
-    // A scoring stat becomes a flat: the Bench always drops by one Target/roll
-    // for the added flat, and the source's score points disappear.
+    // A scoring stat becomes a Fine flat: the source's points disappear and
+    // the new flat's base roll adds its maximum roll value to the score.
     if (pctSources.length && absentFlats.length) {
       let source = pctSources[0];
       pctSources.forEach(function (stat) {
@@ -685,18 +683,19 @@
       });
       out.push({
         key: "pctToFlat",
-        label: "% → Flat stat",
+        label: "% → Fine flat stat",
         sourceLabel: source.label,
-        targetLabel: absentFlats[0].label,
-        scoreDelta: -source.points,
-        benchDelta: addDelta,
+        targetLabel: absentFlats[0].label + " (Fine)",
+        scoreDelta: flatPoints - source.points,
+        benchDelta: 0,
         bestCaseBonus: 0,
-        detail: "Bench −" + fmt(target) + " (flat added) · −" + fmt(source.points) + " pts",
+        flatBonusAdded: flatPoints,
+        detail: "Score +" + fmt(flatPoints) + " (fine flat added) · −" + fmt(source.points) + " pts",
       });
     }
 
-    // Same-category conversions leave the Bench alone; only flat → flat has
-    // no gain at all, so that case is omitted.
+    // Same-category conversions leave the score based on the stat change;
+    // only flat → flat has no gain at all, so that case is omitted.
     if (pctSources.length) {
       let best = null;
       pctSources.forEach(function (source) {
@@ -722,12 +721,12 @@
           scoreDelta: best.gain,
           benchDelta: 0,
           bestCaseBonus: 0,
-          detail: "Bench unchanged · +" + fmt(best.gain) + " pts",
+          detail: "Score +" + fmt(best.gain) + " pts",
         });
       }
     }
-    // An unmarked flat becomes a Fine flat: its base roll now lowers the
-    // Bench by one Target/roll, with no score change.
+    // An unmarked flat becomes a Fine flat: its base roll now adds the
+    // maximum percentage-roll points to the gear score.
     if (unmarkedFlats.length) {
       const source = unmarkedFlats[0];
       out.push({
@@ -735,18 +734,19 @@
         label: "Flat stat → Fine flat stat",
         sourceLabel: source.label,
         targetLabel: FLAT_LABELS[source.key] + " (Fine)",
-        scoreDelta: 0,
-        benchDelta: addDelta,
+        scoreDelta: flatPoints,
+        benchDelta: 0,
         bestCaseBonus: 0,
-        detail: "Bench −" + fmt(target) + " (fine flat base roll) · +0.00 pts",
+        flatBonusAdded: flatPoints,
+        detail: "Score +" + fmt(flatPoints) + " (fine flat base roll)",
       });
     }
     return out;
   }
 
-  // Reachability is raw by default: only the score and remaining rolls are
-  // projected. Optional deltas let the Mod gem tab show a conversion's effect
-  // on the Bench and the score without changing the Calculator's table.
+  // Reachability projects the score (including any flat score bonus) and the
+  // remaining rolls against a raw benchmark. Optional deltas let the Mod gem
+  // tab show a conversion's score effect without changing the Calculator table.
   function buildReachability(profile, currentStage, currentScore, hasStats, perRoll, flatCount, flatRolls, flats, options) {
     const opts = options || {};
     const scoreDelta = Number(opts.scoreDelta) || 0;
@@ -755,11 +755,11 @@
     const currentRolls = rollsAt(profile, currentStage);
     const maxRollPoints = profile.maxRollPoints;
     const target = resolvePerRoll(profile, perRoll);
-    const flatAdjustment = resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats);
+    const flatScore = resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats);
 
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);
-      const benchmark = rolls * target - flatAdjustment + benchDelta;
+      const benchmark = rolls * target + benchDelta;
 
       if (stage < currentStage) {
         return {
@@ -788,7 +788,7 @@
         };
       }
 
-      const bestCase = currentScore + scoreDelta + remaining * maxRollPoints + bestCaseBonus;
+      const bestCase = currentScore + flatScore + scoreDelta + remaining * maxRollPoints + bestCaseBonus;
       const reachable = bestCase + 1e-9 >= benchmark;
       const state =
         stage === currentStage
