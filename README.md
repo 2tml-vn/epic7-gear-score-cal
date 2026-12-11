@@ -110,6 +110,14 @@ The list can be sorted by **Saved order**, **Name**, or **Score (high → low)**
 
 Clicking a saved gear opens a read-only detail panel with its level, stage, Target / roll, score, current Bench and occupied-slot count, followed by **compact substat lines** showing each raw base value, its effective total and roll count (e.g. `ATK% 4 → 15 (+2 rolls)`), and flats with their category and roll count (`Flat HP (Fine) base roll + 1 roll`). After that comes **every possible Greater mod conversion for that gear** — the same Stage / Rolls / Bench / Best case / Result tables as the Mod gem tab, computed from the saved snapshot and independent of the current mode toggle. **Load into calculator** copies that snapshot back into the Calculator and opens the Mod gem tab for further editing; it does not delete the inventory entry.
 
+### Sync to Fribbels
+
+**Sync to Fribbels** sits beside Save to inventory in the Calculator setup bar and is enabled only at displayed enhancement `+15` with exactly four substats (Fribbels discards +15 gear with fewer). Clicking it opens a small dialog asking for the gear slot, set, and main stat — the Calculator itself ignores those, Fribbels needs them — plus, for each flat substat on the gear, its total in-game value (prefilled with a suggested value you can accept or overwrite; the Calculator ignores flat numeric values, Fribbels' optimizer does not).
+
+Confirming writes the gear into `fribbels_data.json` next to the app (the project directory when run from source, next to `E7GearSheet.exe` when built): heroes and existing gear are kept untouched, the synced gear is added unequipped, and re-syncing replaces the gear from your previous sync (unless that gear is equipped on a hero in the file, in which case it is kept and the new gear is added alongside). The write is atomic — the new contents go to a temp file, are re-parsed for validation, the previous file is backed up to `fribbels_data.json.bak`, and only then replaced — so a failure cannot corrupt the file Fribbels loads. Afterwards, open Fribbels and use **Load file** on `fribbels_data.json`.
+
+Notes: Mod gem projections and Good/Fine flat labels are Gear Sheet concepts and are not transferred; the gear is exported exactly as built. If the gear was built by setting `+15` and typing totals instead of recording enhancement rolls, the unrecorded rolls are distributed across the substats in a way that preserves every total value; if the totals cannot be split into valid single rolls, sync reports an error instead of guessing.
+
 ## Run from source
 
 Requires Python 3.11+ and the WebView2 runtime (already present on Windows 11 and most Windows 10 installs).

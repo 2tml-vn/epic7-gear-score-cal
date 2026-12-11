@@ -29,6 +29,13 @@
     flatAdjustmentParts,
     fmt,
     formatStage,
+    FRIBBELS_GEAR_SLOTS,
+    FRIBBELS_SETS,
+    FRIBBELS_MAIN_TYPES_BY_GEAR,
+    fribbelsFlatSuggestion,
+    fribbelsHeroReferencedIds,
+    toFribbelsItem,
+    mergeFribbelsData,
   } = window.E7Calc;
 
   const STORAGE_KEY = "e7-gear-sheet-v1";
@@ -51,6 +58,8 @@
     inventory: [],
     inventorySort: "saved",
     selectedInventoryId: null,
+    lastFribbelsItemId: null,
+    lastFribbelsMeta: null,
   };
 
   const els = {
@@ -71,6 +80,17 @@
     modGemLive: document.getElementById("mod-gem-live"),
     modPlan: document.getElementById("mod-plan"),
     saveToInventory: document.getElementById("save-to-inventory"),
+    syncToFribbels: document.getElementById("sync-to-fribbels"),
+    syncDialog: document.getElementById("fribbels-sync-dialog"),
+    syncForm: document.getElementById("fribbels-sync-form"),
+    syncSummary: document.getElementById("sync-gear-summary"),
+    syncSlot: document.getElementById("sync-gear-slot"),
+    syncSet: document.getElementById("sync-gear-set"),
+    syncMainType: document.getElementById("sync-main-type"),
+    syncFlatFields: document.getElementById("sync-flat-fields"),
+    syncError: document.getElementById("sync-error"),
+    syncConfirm: document.getElementById("sync-confirm"),
+    syncCancel: document.getElementById("sync-cancel"),
     inventorySort: document.getElementById("inventory-sort"),
     inventoryList: document.getElementById("inventory-list"),
     inventoryDetail: document.getElementById("inventory-detail"),
@@ -828,6 +848,160 @@
     return state.inventory.find(function (item) { return item.id === state.selectedInventoryId; }) || null;
   }
 
+  function syncMainOptions(gear, preferred) {
+    const mains = FRIBBELS_MAIN_TYPES_BY_GEAR[gear] || [];
+    els.syncMainType.innerHTML = mains
+      .map(function (main) { return '<option value="' + main + '">' + main + "</option>"; })
+      .join("");
+    els.syncMainType.value = mains.indexOf(preferred) !== -1 ? preferred : (mains[0] || "");
+  }
+
+  function openFribbelsSync() {
+    if (effectiveStage(state.stage, totalRollCount()) !== 15) {
+      flashStatus("Sync at +15", false);
+      return;
+    }
+    const occupied = state.slots.filter(function (slot) { return Boolean(slot.kind); });
+    if (occupied.length !== SLOT_COUNT) {
+      flashStatus("Sync needs 4 substats", false);
+      return;
+    }
+    els.syncError.hidden = true;
+    els.syncError.textContent = "";
+    els.syncSummary.textContent =
+      currentProfile().label + " · " + gearSubstatLines(gearSnapshot(), derived()).join(" · ");
+
+    const meta = state.lastFribbelsMeta || {};
+    els.syncSlot.innerHTML = FRIBBELS_GEAR_SLOTS
+      .map(function (gear) { return '<option value="' + gear + '">' + gear + "</option>"; })
+      .join("");
+    els.syncSlot.value = FRIBBELS_GEAR_SLOTS.indexOf(meta.gear) !== -1 ? meta.gear : "Weapon";
+    els.syncSet.innerHTML = FRIBBELS_SETS
+      .map(function (set) { return '<option value="' + set + '">' + set + "</option>"; })
+      .join("");
+    els.syncSet.value = FRIBBELS_SETS.indexOf(meta.set) !== -1 ? meta.set : "SpeedSet";
+    syncMainOptions(els.syncSlot.value, meta.mainType);
+
+    els.syncFlatFields.innerHTML = "";
+    els.syncFlatFields.hidden = true;
+    state.slots.forEach(function (slot) {
+      if (slot.kind !== "flat") return;
+      els.syncFlatFields.hidden = false;
+      const label = document.createElement("label");
+      label.className = "sync-field";
+      const rolls = 1 + slot.rolls.length;
+      label.innerHTML =
+        "<span>" + FLAT_LABELS[slot.key] + " total value (" + rolls + (rolls === 1 ? " roll" : " rolls") + ")</span>";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "1";
+      input.step = "1";
+      input.required = true;
+      input.dataset.flatKey = slot.key;
+      input.value = String(fribbelsFlatSuggestion(state.level, slot.key, rolls));
+      input.setAttribute("aria-label", FLAT_LABELS[slot.key] + " total value");
+      label.appendChild(input);
+      els.syncFlatFields.appendChild(label);
+    });
+
+    if (typeof els.syncDialog.showModal === "function") {
+      els.syncDialog.showModal();
+    } else {
+      els.syncDialog.setAttribute("open", "");
+    }
+  }
+
+  function closeFribbelsSync() {
+    if (typeof els.syncDialog.close === "function") els.syncDialog.close();
+    else els.syncDialog.removeAttribute("open");
+  }
+
+  function showSyncError(message) {
+    els.syncError.textContent = message;
+    els.syncError.hidden = false;
+  }
+
+  async function confirmFribbelsSync() {
+    const flatValues = {};
+    let flatError = null;
+    els.syncFlatFields.querySelectorAll("input[data-flat-key]").forEach(function (input) {
+      const value = Number(input.value);
+      if (!Number.isFinite(value) || value <= 0) {
+        flatError = "Enter a positive total value for every flat substat.";
+        return;
+      }
+      flatValues[input.dataset.flatKey] = value;
+    });
+    if (flatError) {
+      showSyncError(flatError);
+      return;
+    }
+    const meta = {
+      gear: els.syncSlot.value,
+      set: els.syncSet.value,
+      mainType: els.syncMainType.value,
+    };
+    els.syncConfirm.disabled = true;
+    try {
+      const api = window.pywebview && window.pywebview.api;
+      const hasBridge = api && typeof api.read_fribbels_data === "function" &&
+        typeof api.write_fribbels_data === "function";
+      let data = { heroes: [], items: [] };
+      if (hasBridge) {
+        const read = await api.read_fribbels_data();
+        if (!read || !read.ok) {
+          showSyncError((read && read.error) || "Could not read fribbels_data.json.");
+          return;
+        }
+        data = read.data;
+      }
+      const referenced = fribbelsHeroReferencedIds(data.heroes);
+      let reuseId = null;
+      if (state.lastFribbelsItemId && !referenced[String(state.lastFribbelsItemId)] &&
+          data.items.some(function (item) { return String(item.id) === String(state.lastFribbelsItemId); })) {
+        reuseId = state.lastFribbelsItemId;
+      }
+      const item = toFribbelsItem(gearSnapshot(), meta, {
+        flatValues: flatValues,
+        items: data.items,
+        id: reuseId || undefined,
+      });
+      const merged = mergeFribbelsData(data, item, state.lastFribbelsItemId);
+      if (hasBridge) {
+        const written = await api.write_fribbels_data(merged.data);
+        if (!written || !written.ok) {
+          showSyncError((written && written.error) || "Could not write fribbels_data.json.");
+          return;
+        }
+      } else {
+        // Browser-only fallback: download a gear-only file.
+        const blob = new Blob([JSON.stringify(merged.data)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "fribbels_data.json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
+      state.lastFribbelsItemId = item.id;
+      state.lastFribbelsMeta = meta;
+      closeFribbelsSync();
+      scheduleSave();
+      flashStatus(
+        hasBridge
+          ? "Synced to fribbels_data.json — load it in Fribbels"
+          : "Downloaded fribbels_data.json (browser mode: no heroes)",
+        true
+      );
+    } catch (err) {
+      showSyncError(err && err.message ? err.message : String(err));
+    } finally {
+      els.syncConfirm.disabled = false;
+    }
+  }
+
   function gearScore(item) {
     const profile = getProfile(item.level);
     if (!profile) return 0;
@@ -1014,6 +1188,14 @@
     els.saveToInventory.title = displayStage === 15
       ? "Save this +15 gear to the inventory"
       : "Only +15 gear can be saved to the inventory";
+    const occupiedCount = state.slots.filter(function (slot) { return Boolean(slot.kind); }).length;
+    const canSync = displayStage === 15 && occupiedCount === SLOT_COUNT;
+    els.syncToFribbels.disabled = !canSync;
+    els.syncToFribbels.title = canSync
+      ? "Write this +15 gear into fribbels_data.json so Fribbels can load it"
+      : displayStage !== 15
+      ? "Only +15 gear can be synced to Fribbels"
+      : "Fribbels sync needs exactly 4 substats";
     els.modGemControl.querySelectorAll("button").forEach(function (btn) {
       btn.disabled = profile.level !== 85;
       btn.title = profile.level !== 85 ? "Mod gems only apply to Lv 85 gear" : "";
@@ -1117,6 +1299,10 @@
       theme: state.theme,
       view: state.view,
       modGemMode: state.modGemMode,
+      lastFribbelsItemId: state.lastFribbelsItemId,
+      lastFribbelsMeta: state.lastFribbelsMeta
+        ? Object.assign({}, state.lastFribbelsMeta)
+        : null,
     };
     try {
       const api = window.pywebview && window.pywebview.api;
@@ -1228,6 +1414,19 @@
     }
     if (["saved", "name", "score"].indexOf(saved.inventorySort) !== -1) {
       state.inventorySort = saved.inventorySort;
+    }
+    if (typeof saved.lastFribbelsItemId === "string" && saved.lastFribbelsItemId) {
+      state.lastFribbelsItemId = saved.lastFribbelsItemId;
+    }
+    if (saved.lastFribbelsMeta && typeof saved.lastFribbelsMeta === "object") {
+      const meta = saved.lastFribbelsMeta;
+      if (
+        FRIBBELS_GEAR_SLOTS.indexOf(meta.gear) !== -1 &&
+        FRIBBELS_SETS.indexOf(meta.set) !== -1 &&
+        (FRIBBELS_MAIN_TYPES_BY_GEAR[meta.gear] || []).indexOf(meta.mainType) !== -1
+      ) {
+        state.lastFribbelsMeta = { gear: meta.gear, set: meta.set, mainType: meta.mainType };
+      }
     }
     if (state.inventory.length && !state.inventory.some(function (item) {
       return item.id === state.selectedInventoryId;
@@ -1453,6 +1652,19 @@
   });
 
   els.saveToInventory.addEventListener("click", addToInventory);
+
+  els.syncToFribbels.addEventListener("click", openFribbelsSync);
+
+  els.syncSlot.addEventListener("change", function () {
+    syncMainOptions(els.syncSlot.value, els.syncMainType.value);
+  });
+
+  els.syncForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    confirmFribbelsSync();
+  });
+
+  els.syncCancel.addEventListener("click", closeFribbelsSync);
 
   els.inventorySort.addEventListener("change", function (event) {
     state.inventorySort = event.target.value;

@@ -72,6 +72,7 @@
               <span class="roll-label">rolls</span>
             </div>
             <button id="save-to-inventory" class="button primary setup-save" type="button" title="Save this gear to the inventory (available at +15)">Save to inventory</button>
+            <button id="sync-to-fribbels" class="button setup-sync" type="button" title="Write this +15 gear into fribbels_data.json so Fribbels can load it">Sync to Fribbels</button>
           </div>
 
           <div class="add-roll-panel sheet-panel" data-roll-panel="calculator">
@@ -343,6 +344,38 @@
       </main>
 
     </div>
+
+    <dialog id="fribbels-sync-dialog" class="sync-dialog" aria-labelledby="sync-dialog-title">
+      <form id="fribbels-sync-form" method="dialog" novalidate>
+        <div class="panel-heading compact">
+          <div>
+            <h2 id="sync-dialog-title">Sync gear to Fribbels</h2>
+            <p id="sync-gear-summary">This +15 gear will be written into fribbels_data.json.</p>
+          </div>
+        </div>
+        <div class="sync-fields">
+          <label class="sync-field">
+            <span>Gear slot</span>
+            <select id="sync-gear-slot" aria-label="Gear slot"></select>
+          </label>
+          <label class="sync-field">
+            <span>Set</span>
+            <select id="sync-gear-set" aria-label="Gear set"></select>
+          </label>
+          <label class="sync-field">
+            <span>Main stat</span>
+            <select id="sync-main-type" aria-label="Main stat"></select>
+          </label>
+        </div>
+        <div id="sync-flat-fields" class="sync-fields"></div>
+        <p class="hint">The gear is added unequipped; heroes and existing gear in the file are kept. Re-syncing replaces the gear from your last sync. Afterwards, load fribbels_data.json in Fribbels (Load file).</p>
+        <p id="sync-error" class="sync-error" role="alert" hidden></p>
+        <div class="sync-actions">
+          <button id="sync-cancel" class="button" type="button">Cancel</button>
+          <button id="sync-confirm" class="button primary" type="submit">Sync to fribbels_data.json</button>
+        </div>
+      </form>
+    </dialog>
 
     <script src="calc.js"></script>
     <script src="app.js"></script>

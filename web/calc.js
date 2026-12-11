@@ -840,6 +840,408 @@
     });
   }
 
+  // ---------- Fribbels sync ----------
+  // Converts a Calculator gear snapshot into a Fribbels optimizer item for
+  // fribbels_data.json. Fribbels' loader (loadSavedData + ItemAugmenter)
+  // recomputes augmented/reforged stats and allowedMods from main+substats,
+  // so those are mirrored here only to keep the file internally consistent.
+  // It also zeroes the level of a +15 gear with fewer than 4 substats, so
+  // sync requires exactly four occupied slots.
+
+  const FRIBBELS_GEAR_SLOTS = Object.freeze(["Weapon", "Helmet", "Armor", "Necklace", "Ring", "Boots"]);
+
+  const FRIBBELS_SETS = Object.freeze([
+    "CounterSet", "CriticalSet", "DefenseSet", "DestructionSet", "FervorSet",
+    "HealthSet", "HitSet", "ImmunitySet", "LifestealSet", "PenetrationSet",
+    "ProtectionSet", "PursuitSet", "ResistSet", "ReversalSet", "RiposteSet",
+    "SpeedSet", "TorrentSet", "WarfareSet", "WeakeningSet",
+  ]);
+
+  const FRIBBELS_MAIN_TYPES_BY_GEAR = Object.freeze({
+    Weapon: Object.freeze(["Attack"]),
+    Helmet: Object.freeze(["Health"]),
+    Armor: Object.freeze(["Defense"]),
+    Necklace: Object.freeze([
+      "AttackPercent", "HealthPercent", "DefensePercent",
+      "CriticalHitChancePercent", "CriticalHitDamagePercent",
+    ]),
+    Ring: Object.freeze([
+      "AttackPercent", "HealthPercent", "DefensePercent",
+      "EffectivenessPercent", "EffectResistancePercent",
+    ]),
+    Boots: Object.freeze(["AttackPercent", "HealthPercent", "DefensePercent", "Speed"]),
+  });
+
+  // Canonical main-stat values by gear level (in-game fixed values).
+  const FRIBBELS_MAIN_VALUES = Object.freeze({
+    85: Object.freeze({
+      Attack: 500, Health: 2700, Defense: 300, Speed: 40,
+      AttackPercent: 60, HealthPercent: 60, DefensePercent: 60,
+      EffectivenessPercent: 60, EffectResistancePercent: 60,
+      CriticalHitChancePercent: 55, CriticalHitDamagePercent: 65,
+    }),
+    88: Object.freeze({
+      Attack: 515, Health: 2765, Defense: 310, Speed: 45,
+      AttackPercent: 65, HealthPercent: 65, DefensePercent: 65,
+      EffectivenessPercent: 65, EffectResistancePercent: 65,
+      CriticalHitChancePercent: 60, CriticalHitDamagePercent: 70,
+    }),
+  });
+
+  // Suggested per-roll flat values (medians from a real Fribbels export);
+  // used only to prefill the sync modal's flat inputs.
+  const FRIBBELS_FLAT_SUGGESTED_PER_ROLL = Object.freeze({
+    85: Object.freeze({ atk: 40, hp: 180, def: 30 }),
+    88: Object.freeze({ atk: 34, hp: 218, def: 30 }),
+  });
+
+  const FRIBBELS_STAT_TYPE = Object.freeze({
+    atk: "AttackPercent", hp: "HealthPercent", def: "DefensePercent",
+    eff: "EffectivenessPercent", er: "EffectResistancePercent", spd: "Speed",
+    cc: "CriticalHitChancePercent", cd: "CriticalHitDamagePercent",
+  });
+
+  const FRIBBELS_FLAT_TYPE = Object.freeze({ atk: "Attack", hp: "Health", def: "Defense" });
+
+  function fribbelsMainValue(level, mainType) {
+    const byLevel = FRIBBELS_MAIN_VALUES[Number(level)];
+    const value = byLevel ? Number(byLevel[mainType]) : 0;
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  function fribbelsFlatSuggestion(level, key, rolls) {
+    const byLevel = FRIBBELS_FLAT_SUGGESTED_PER_ROLL[Number(level)];
+    const perRoll = byLevel ? Number(byLevel[key]) : 0;
+    const count = Math.max(1, Math.floor(Number(rolls)) || 1);
+    return Number.isFinite(perRoll) && perRoll > 0 ? perRoll * count : 0;
+  }
+
+  function fribbelsClone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function fribbelsHeroReferencedIds(heroes) {
+    const ids = Object.create(null);
+    (Array.isArray(heroes) ? heroes : []).forEach(function (hero) {
+      const equipment = (hero && hero.equipment) || {};
+      Object.keys(equipment).forEach(function (slot) {
+        const gear = equipment[slot];
+        if (gear && gear.id) ids[String(gear.id)] = true;
+      });
+    });
+    return ids;
+  }
+
+  // Clone an existing item from the Fribbels file as the template for a new
+  // one, so every key and type matches what Fribbels itself produces.
+  function fribbelsTemplateFor(items, gear, level) {
+    if (!Array.isArray(items)) return null;
+    const isUnequipped = function (item) { return Boolean(item && !item.equippedById); };
+    const template =
+      items.find(function (i) { return i.gear === gear && Number(i.level) === Number(level) && i.rank === "Epic" && isUnequipped(i); }) ||
+      items.find(function (i) { return i.gear === gear && Number(i.level) === Number(level) && i.rank === "Epic"; }) ||
+      items.find(function (i) { return i.gear === gear && isUnequipped(i); }) ||
+      items.find(function (i) { return i.gear === gear; }) ||
+      items[0] ||
+      null;
+    return template ? fribbelsClone(template) : null;
+  }
+
+  function fribbelsBaseItem() {
+    return {
+      gear: "Weapon", rank: "Epic", set: "SpeedSet", enhance: 15, level: 85,
+      main: { type: "Attack", value: 500 }, substats: [], name: "Unknown",
+      augmentedStats: {}, reforgedStats: {},
+      id: "", ingameId: "", ingameEquippedId: "",
+      equippedById: null, equippedByName: null,
+      locked: false, disableMods: false, reforgeable: 0, upgradeable: 0,
+      convertable: 0, alreadyEquipped: 0, priority: 0,
+      wss: 0, reforgedWss: 0, dpsWss: 0, supportWss: 0, combatWss: 0,
+      duplicateId: "", allowedMods: "",
+    };
+  }
+
+  // Mirrors Fribbels' ItemAugmenter.augmentStats/augmentReforgeStats for a
+  // non-reforgeable +15 item (Fribbels recomputes on load either way).
+  const FRIBBELS_AUGMENT_KEYS = [
+    "AttackPercent", "HealthPercent", "DefensePercent", "Attack", "Health",
+    "Defense", "Speed", "CriticalHitChancePercent", "CriticalHitDamagePercent",
+    "EffectivenessPercent", "EffectResistancePercent",
+  ];
+
+  function fribbelsZeroStats() {
+    const out = {};
+    FRIBBELS_AUGMENT_KEYS.forEach(function (key) { out[key] = 0; });
+    return out;
+  }
+
+  function fribbelsAugment(item) {
+    const augmented = fribbelsZeroStats();
+    augmented.mainType = item.main.type;
+    augmented.mainValue = item.main.value;
+    let allowedMods = [
+      "Attack", "AttackPercent", "Defense", "DefensePercent", "Health",
+      "HealthPercent", "Speed", "CriticalHitChancePercent",
+      "CriticalHitDamagePercent", "EffectivenessPercent", "EffectResistancePercent",
+    ];
+    allowedMods.splice(allowedMods.indexOf(item.main.type), 1);
+    item.substats.forEach(function (subStat) {
+      augmented[subStat.type] = subStat.value;
+      if (!subStat.modified) allowedMods.splice(allowedMods.indexOf(subStat.type), 1);
+    });
+    if (item.gear === "Weapon") {
+      allowedMods.splice(allowedMods.indexOf("Defense"), 1);
+      allowedMods.splice(allowedMods.indexOf("DefensePercent"), 1);
+    }
+    if (item.gear === "Armor") {
+      allowedMods.splice(allowedMods.indexOf("Attack"), 1);
+      allowedMods.splice(allowedMods.indexOf("AttackPercent"), 1);
+    }
+    item.augmentedStats = augmented;
+    item.allowedMods = "|" + allowedMods.join("|") + "|";
+
+    const reforged = fribbelsZeroStats();
+    reforged.mainType = item.main.type;
+    reforged.mainValue = item.main.value;
+    item.substats.forEach(function (subStat) { reforged[subStat.type] = subStat.value; });
+    item.reforgedStats = reforged;
+    item.reforgeable = 0;
+    item.upgradeable = item.enhance < 15 ? 1 : 0;
+    return item;
+  }
+
+  function slotTotalValue(slot) {
+    const rolls = Array.isArray(slot.rolls) ? slot.rolls : [];
+    return parseValue(slot.value) + rolls.reduce(function (sum, roll) {
+      return sum + parseValue(roll);
+    }, 0);
+  }
+
+  // Fribbels roll counts (base roll + enhancement rolls) per slot. A gear
+  // rolled up through the enhancement-roll panel already sums to 9 at +15;
+  // a gear built by setting +15 and typing totals has unrecorded rolls, so
+  // the missing ones are allocated where the total value can still be split
+  // into in-range single rolls. Totals (and thus scores) never change.
+  function allocateFribbelsRolls(slots, profile) {
+    const entries = [];
+    slots.forEach(function (slot, index) {
+      if (!slot.kind) return;
+      entries.push({
+        index: index,
+        slot: slot,
+        rolls: 1 + (Array.isArray(slot.rolls) ? slot.rolls.length : 0),
+        total: slot.kind === "flat" ? 0 : slotTotalValue(slot),
+      });
+    });
+    let remaining = totalRolls(profile) -
+      entries.reduce(function (sum, entry) { return sum + entry.rolls; }, 0);
+    if (remaining < 0) {
+      throw new Error("This gear has more rolls than a +15 piece can have; remove some enhancement rolls before syncing.");
+    }
+    const hadMissingRolls = remaining > 0;
+    // Feasible final roll-count range per stat: the total must be splittable
+    // into in-range single rolls. A count on the way up may be infeasible
+    // (e.g. 30 over 2 rolls), so look at the whole range, not one step.
+    entries.forEach(function (entry) {
+      if (entry.slot.kind === "flat") {
+        entry.minRolls = 1;
+        entry.maxRolls = Infinity;
+        return;
+      }
+      const stat = STATS.find(function (s) { return s.key === entry.slot.key; });
+      const range = stat && ROLL_RANGES[profile.key] && ROLL_RANGES[profile.key][stat.kind];
+      entry.minRolls = range ? Math.ceil(entry.total / range.max) : entry.rolls;
+      entry.maxRolls = range ? Math.floor(entry.total / range.min) : entry.rolls;
+    });
+    while (remaining > 0) {
+      // Stats still below their feasible minimum must grow first; then
+      // percentage stats by average roll value, then flats, in slot order.
+      const ordered = entries.slice().sort(function (a, b) {
+        const mustGrow = function (e) { return e.rolls < e.minRolls ? 0 : 1; };
+        if (mustGrow(a) !== mustGrow(b)) return mustGrow(a) - mustGrow(b);
+        const rank = function (e) { return e.slot.kind === "flat" ? 1 : 0; };
+        if (rank(a) !== rank(b)) return rank(a) - rank(b);
+        const avg = function (e) { return e.rolls ? e.total / e.rolls : 0; };
+        if (avg(a) !== avg(b)) return avg(b) - avg(a);
+        return a.index - b.index;
+      });
+      const target = ordered.find(function (entry) { return entry.rolls < entry.maxRolls; });
+      if (!target) {
+        throw new Error("Cannot tell how the unrecorded enhancement rolls are distributed on this gear. Add the rolls with the Add enhancement roll box (instead of only setting +15), then sync again.");
+      }
+      target.rolls += 1;
+      remaining -= 1;
+    }
+    // Only gears with unrecorded rolls needed the allocation above; a gear
+    // whose rolls are fully recorded keeps its totals even if a value sits
+    // outside the usual single-roll ranges (e.g. a gemmed 2% Crit Chance).
+    const infeasible = hadMissingRolls && entries.some(function (entry) {
+      return entry.slot.kind !== "flat" &&
+        (entry.rolls < entry.minRolls || entry.rolls > entry.maxRolls);
+    });
+    if (infeasible) {
+      throw new Error("Cannot tell how the unrecorded enhancement rolls are distributed on this gear. Add the rolls with the Add enhancement roll box (instead of only setting +15), then sync again.");
+    }
+    const out = {};
+    entries.forEach(function (entry) { out[entry.index] = entry.rolls; });
+    return out;
+  }
+
+  function fribbelsNewId(items) {
+    const taken = Object.create(null);
+    (Array.isArray(items) ? items : []).forEach(function (item) {
+      if (item && item.id) taken[String(item.id)] = true;
+    });
+    let id = "";
+    do {
+      id = "e7gearsheet-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 9);
+    } while (taken[id]);
+    return id;
+  }
+
+  // snapshot: {level, stage, slots} as stored in the app state / inventory.
+  // meta: {gear, set, mainType}. options: {flatValues, items, template, id,
+  // mainValue}. Throws Error with a user-facing message on invalid input.
+  function toFribbelsItem(snapshot, meta, options) {
+    const opts = options || {};
+    if (!snapshot || typeof snapshot !== "object") {
+      throw new Error("No gear to sync.");
+    }
+    const profile = getProfile(snapshot.level);
+    if (!profile) {
+      throw new Error("Fribbels sync supports Lv 85/88 Epic gear only.");
+    }
+    const gearName = meta && meta.gear;
+    if (FRIBBELS_GEAR_SLOTS.indexOf(gearName) === -1) {
+      throw new Error("Pick a gear slot (Weapon, Helmet, Armor, Necklace, Ring, Boots).");
+    }
+    const setName = meta && meta.set;
+    if (FRIBBELS_SETS.indexOf(setName) === -1) {
+      throw new Error("Pick one of the known gear sets.");
+    }
+    const mainType = meta && meta.mainType;
+    if (FRIBBELS_MAIN_TYPES_BY_GEAR[gearName].indexOf(mainType) === -1) {
+      throw new Error("That main stat cannot appear on a " + gearName + ".");
+    }
+
+    const derived = deriveFromSlots(snapshot.slots);
+    const occupied = derived.slots.filter(function (slot) { return Boolean(slot.kind); });
+    if (occupied.length !== MAX_BASE_SUBSTATS) {
+      throw new Error("Fribbels sync needs exactly 4 substats — it discards +15 gear with fewer. This gear has " + occupied.length + ".");
+    }
+    const addedRolls = derived.slots.reduce(function (sum, slot) {
+      return sum + (Array.isArray(slot.rolls) ? slot.rolls.length : 0);
+    }, 0);
+    if (effectiveStage(snapshot.stage || 0, addedRolls) !== 15) {
+      throw new Error("Fribbels sync is available at +15 only.");
+    }
+    const rollCounts = allocateFribbelsRolls(derived.slots, profile);
+    const flatValues = opts.flatValues || {};
+
+    const substats = [];
+    derived.slots.forEach(function (slot, index) {
+      if (!slot.kind) return;
+      if (slot.kind === "flat") {
+        const value = Number(flatValues[slot.key]);
+        if (!Number.isFinite(value) || value <= 0) {
+          throw new Error("Enter the total value of " + FLAT_LABELS[slot.key] + ".");
+        }
+        substats.push({
+          type: FRIBBELS_FLAT_TYPE[slot.key],
+          value: Math.round(value),
+          rolls: rollCounts[index],
+          modified: false,
+        });
+      } else {
+        const total = slotTotalValue(slot);
+        if (total <= 0) {
+          throw new Error("Every percentage substat needs a value before syncing.");
+        }
+        substats.push({
+          type: FRIBBELS_STAT_TYPE[slot.key],
+          value: total,
+          rolls: rollCounts[index],
+          modified: false,
+        });
+      }
+    });
+
+    const items = Array.isArray(opts.items) ? opts.items : [];
+    const item = opts.template
+      ? fribbelsClone(opts.template)
+      : (fribbelsTemplateFor(items, gearName, profile.level) || fribbelsBaseItem());
+    delete item.op;
+
+    const mainValue = opts.mainValue != null && Number(opts.mainValue) > 0
+      ? Number(opts.mainValue)
+      : fribbelsMainValue(profile.level, mainType);
+
+    item.gear = gearName;
+    item.rank = "Epic";
+    item.set = setName;
+    item.enhance = 15;
+    item.level = profile.level;
+    item.main = { type: mainType, value: mainValue };
+    item.substats = substats;
+    item.name = "Unknown";
+    const id = opts.id ? String(opts.id) : fribbelsNewId(items);
+    item.id = id;
+    item.ingameId = id;
+    item.ingameEquippedId = "";
+    item.equippedById = null;
+    item.equippedByName = null;
+    item.alreadyEquipped = 0;
+    item.duplicateId = "";
+    item.locked = false;
+    item.priority = 0;
+    item.wss = 0;
+    item.reforgedWss = 0;
+    item.dpsWss = 0;
+    item.supportWss = 0;
+    item.combatWss = 0;
+    return fribbelsAugment(item);
+  }
+
+  // Returns a new {heroes, items} with newItem merged in and, when safe, the
+  // previously synced item removed. Heroes are returned untouched; a piece
+  // referenced by a hero's equipment is never replaced or removed.
+  function mergeFribbelsData(data, newItem, previousId) {
+    if (!data || !Array.isArray(data.heroes) || !Array.isArray(data.items)) {
+      throw new Error("Invalid Fribbels data: expected an object with heroes and items arrays.");
+    }
+    if (!newItem || !newItem.id) {
+      throw new Error("The synced gear has no id.");
+    }
+    const referenced = fribbelsHeroReferencedIds(data.heroes);
+    const items = data.items.slice();
+    let replaced = false;
+    let removedPrevious = false;
+    const index = items.findIndex(function (item) { return item && String(item.id) === String(newItem.id); });
+    if (index !== -1) {
+      if (referenced[String(newItem.id)]) {
+        throw new Error("That gear is already equipped on a hero in the Fribbels file; refusing to overwrite it.");
+      }
+      items[index] = newItem;
+      replaced = true;
+    } else {
+      if (previousId && String(previousId) !== String(newItem.id) && !referenced[String(previousId)]) {
+        const prevIndex = items.findIndex(function (item) {
+          return item && String(item.id) === String(previousId);
+        });
+        if (prevIndex !== -1) {
+          items.splice(prevIndex, 1);
+          removedPrevious = true;
+        }
+      }
+      items.push(newItem);
+    }
+    return {
+      data: { heroes: data.heroes, items: items },
+      replaced: replaced,
+      removedPrevious: removedPrevious,
+    };
+  }
+
   function round2(value) {
     return Math.round((value + Number.EPSILON) * 100) / 100;
   }
@@ -905,5 +1307,14 @@
     fmt: fmt,
     weightLabel: weightLabel,
     formatStage: formatStage,
+    FRIBBELS_GEAR_SLOTS: FRIBBELS_GEAR_SLOTS,
+    FRIBBELS_SETS: FRIBBELS_SETS,
+    FRIBBELS_MAIN_TYPES_BY_GEAR: FRIBBELS_MAIN_TYPES_BY_GEAR,
+    fribbelsMainValue: fribbelsMainValue,
+    fribbelsFlatSuggestion: fribbelsFlatSuggestion,
+    fribbelsHeroReferencedIds: fribbelsHeroReferencedIds,
+    fribbelsTemplateFor: fribbelsTemplateFor,
+    toFribbelsItem: toFribbelsItem,
+    mergeFribbelsData: mergeFribbelsData,
   };
 });
