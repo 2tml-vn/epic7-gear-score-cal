@@ -6,3 +6,4 @@ dist/
 .venv/
 node_modules/
 /tests
+mock_example-fribbels_data.json
