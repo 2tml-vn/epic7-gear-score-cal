@@ -7,3 +7,4 @@ dist/
 node_modules/
 /tests
 mock_example-fribbels_data.json
+fribbels_data.json
