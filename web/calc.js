@@ -578,7 +578,7 @@
     });
   }
 
-  // The four conversion categories offered in the Mod gem tab. Each source
+  // The five conversion categories offered in the Mod gem tab. Each source
   // must still be at one base roll. A flat contributes the maximum points of
   // a percentage roll to the gear score, so conversions that add, remove or
   // mark a flat express that effect as a score delta.
@@ -723,6 +723,23 @@
           bestCaseBonus: 0,
           detail: "Score +" + fmt(best.gain) + " pts",
         });
+
+        // The same % → % conversion with an unmarked flat on the gear also
+        // marked Fine: the best % → % gain plus the flat's counted base roll.
+        if (unmarkedFlats.length) {
+          out.push({
+            key: "pctToPctFineFlat",
+            label: "% → % + Flat → Fine flat stat",
+            sourceLabel: best.source.label,
+            targetLabel: best.target.label,
+            scoreDelta: best.gain + flatPoints,
+            benchDelta: 0,
+            bestCaseBonus: 0,
+            flatBonusAdded: flatPoints,
+            detail: "Score +" + fmt(best.gain) + " pts (% → %) · +" + fmt(flatPoints) +
+              " (" + unmarkedFlats[0].label + " marked Fine)",
+          });
+        }
       }
     }
     // An unmarked flat becomes a Fine flat: its base roll now adds the
