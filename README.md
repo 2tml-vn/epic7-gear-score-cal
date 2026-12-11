@@ -87,7 +87,7 @@ The tab does its own **live calculation at the gear's current enhancement stage*
 1. **Flat stat → %** — the flat is removed, so its 8-point score bonus is lost when the converted flat is marked Good or Fine (a marked source is preferred; an unmarked one has no bonus to lose); the new stat's max points are added instead.
 2. **% → Fine flat stat** — a Fine flat is added, so gear score gains 8 points; the source's weighted stat points are removed.
 3. **% → %** (or flat → flat) — only positive score gains are shown (flat → flat has no gain and is omitted).
-4. **% → % + Flat → Fine flat stat** — the best % → % gain (including a same-stat reroll) plus 8 points when the gear also has an **unmarked** flat at its base roll, which is marked Fine in the process. Requires both a positive % → % gain and such a flat.
+4. **% → % + Flat → Fine flat stat** — the best % → % gain (including a same-stat reroll) plus 8 points when the gear also has an **unmarked** flat (with or without added rolls), which is marked Fine in the process; only its base roll newly counts, so the delta is still +8. Requires both a positive % → % gain and such a flat.
 5. **Flat stat → Fine flat stat** — an **unmarked** flat at its base roll is re-marked Fine; gear score gains 8 points for the newly counted base roll. A flat already marked Good or Fine cannot be a source for this conversion.
 
 Each table uses the same Stage / Rolls / Bench / Best case / Result columns as the Calculator tab, with its own conversion flow and note. The Calculator tab remains raw — these conversion tables are shown only here.

@@ -626,6 +626,16 @@
     const unmarkedFlats = flatSources.filter(function (source) {
       return source.category === "none";
     });
+    // Unmarked flats regardless of added rolls, in ATK / HP / DEF order. Only
+    // the % → % + Fine flat case uses this list: marking such a flat Fine
+    // counts its base roll (+8) while its added rolls still count for nothing,
+    // exactly as they did while unmarked.
+    const unmarkedFlatsAnyRolls = FLAT_STAT_KEYS.filter(function (key) {
+      return Boolean(flatValues[key] && flatValues[key].present) &&
+        flatCategory(flatValues[key]) === "none";
+    }).map(function (key) {
+      return { key: key, label: FLAT_LABELS[key] };
+    });
     const emptyStats = STATS.filter(function (stat) {
       return Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0;
     }).map(function (stat) {
@@ -726,7 +736,8 @@
 
         // The same % → % conversion with an unmarked flat on the gear also
         // marked Fine: the best % → % gain plus the flat's counted base roll.
-        if (unmarkedFlats.length) {
+        // The flat may carry added rolls; they count for nothing either way.
+        if (unmarkedFlatsAnyRolls.length) {
           out.push({
             key: "pctToPctFineFlat",
             label: "% → % + Flat → Fine flat stat",
@@ -737,7 +748,7 @@
             bestCaseBonus: 0,
             flatBonusAdded: flatPoints,
             detail: "Score +" + fmt(best.gain) + " pts (% → %) · +" + fmt(flatPoints) +
-              " (" + unmarkedFlats[0].label + " marked Fine)",
+              " (" + unmarkedFlatsAnyRolls[0].label + " marked Fine)",
           });
         }
       }
