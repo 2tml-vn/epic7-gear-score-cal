@@ -26,14 +26,16 @@ Score = ATK% + HP% + DEF% + EFF% + ER%
       + Crit Damage% × 8/7
 ```
 
-Level 88 is normalized onto the same 8-point system (its former 10-point weights × 4/5, so a maximum roll is worth 8 points at both levels):
+Level 88 uses GS scoring — the same Lv 85 formula, so a roll's points depend only on its raw stat value and kind, never on gear level:
 
 ```
-Score = (ATK% + HP% + DEF% + EFF% + ER%) × 8/9
-      + SPD × 8/5
-      + Crit Chance% × 4/3
-      + Crit Damage% × 1
+Score = ATK% + HP% + DEF% + EFF% + ER%
+      + SPD × 2
+      + Crit Chance% × 8/5
+      + Crit Damage% × 8/7
 ```
+
+Under GS weights a maximum Lv 88 roll is worth 9 points (% stats), 10 (SPD), 9.60 (Crit Chance), or 9.14 (Crit Damage) — Lv 88's higher raw ranges therefore score higher, which is exactly the point of comparing levels on one ruler.
 
 The extended 5-speed roll on Lv 85 Epic uses the normal SPD weight and is worth 10 points. Reachability projections deliberately keep using the standard 8-point maximum for Lv 85 gear (see below).
 
@@ -59,9 +61,9 @@ A **Good** flat's **base roll** adds 8 points, and each **added roll** into that
 | Gear level (Default profile) | Target / roll | Rolls at +0 → +15 | +15 benchmark |
 |---|---:|---:|---:|
 | Lv 85 Epic | 6.08 | 4 → 9 | 54.72 |
-| Lv 88 Epic | 6.432 | 4 → 9 | 57.888 |
+| Lv 88 Epic | 7.4038 (derived, see below) | 4 → 9 | 66.6345 |
 
-**Target profiles** sit on top of the gear levels: the **Profile** selector in the setup bar picks the active profile, and each profile carries its own pair of targets — one Target / roll for Lv 85 and one for Lv 88 (a fresh **Default** profile starts at 6.08 / 6.432). **New**, **Edit**, **Duplicate** and **Delete** manage profiles (the Default profile and the last remaining profile cannot be deleted); profiles are saved with the rest of the app state. The **Target / roll** box edits the active profile's target for the currently selected gear level only. Switching profiles changes benchmarks and reachability comparisons only — scoring weights and the 8-point maximum roll are unaffected, and the gear itself (level, enhancement stage, substats and rolls) is never touched, so you can switch profiles mid-enhancement to re-check the same piece against a stricter or softer standard. An empty or non-positive value falls back to that level's default. The **Benchmarks** tab shows the active profile only, and its Profile selector drives the same active profile. Target / roll also accepts a fraction such as `213/35` (integers only, stored in reduced form; a small `≈` readout beside the box shows its decimal approximation). Calculations always use the precise fraction — benchmarks are `rolls × num / den` — and rounding happens only in displays. Saves from before the Lv 88 normalization (state version < 3) have their Lv 88 targets rescaled ×4/5 once on load, so existing profiles keep the same relative targets.
+**Target profiles** sit on top of the gear levels: the **Profile** selector in the setup bar picks the active profile, and each profile carries its Lv 85 Target / roll (a fresh **Default** profile starts at 6.08); the Lv 88 target is derived automatically as `T88 = T85 + 854029/645120` — the Lv 85 target plus the average reforge gain per roll, since Lv 88 gear cannot be reforged and must match the Lv 85 post-reforge total (Default Lv 88 ≈ 7.4038). **New**, **Edit**, **Duplicate** and **Delete** manage profiles (the Default profile and the last remaining profile cannot be deleted); profiles are saved with the rest of the app state. The **Target / roll** box edits the Lv 85 target directly at Lv 85; at Lv 88 it back-solves the Lv 85 target so the pair stays consistent. In the profile dialog the Lv 88 field is read-only and auto-filled from the Lv 85 field. Switching profiles changes benchmarks and reachability comparisons only — scoring weights and the 8-point maximum roll are unaffected, and the gear itself (level, enhancement stage, substats and rolls) is never touched, so you can switch profiles mid-enhancement to re-check the same piece against a stricter or softer standard. An empty or non-positive value falls back to that level's default. The **Benchmarks** tab shows the active profile only, and its Profile selector drives the same active profile. Target / roll also accepts a fraction such as `213/35` (integers only, stored in reduced form; a small `≈` readout beside the box shows its decimal approximation). Calculations always use the precise fraction — benchmarks are `rolls × num / den` — and rounding happens only in displays. Saves from before this derivation (state version < 4) have their Lv 88 target recomputed from their stored Lv 85 target on load; any Lv 88-only customisation in older saves is superseded by the derived value.
 
 **Reachability** is the stage-by-stage calculation. For each enhancement stage:
 
@@ -70,7 +72,7 @@ remaining rolls = rolls(stage) − rolls(current stage)
 best-case score = current score (including flat bonus) + remaining rolls × max points per roll
 ```
 
-A maximum roll is worth **8 points on Lv 85** and **10 points on Lv 88** for every non-flat stat. A stage is reachable when the best-case score is at least that stage's benchmark. Results are shown as `Reachable`, `Not reachable`, `Met`, or `Below`; stages already passed are shown as `—`. Reachability is **raw** — the mod gem projection lives in its own tab and is never added here.
+A maximum roll is worth **8 points on Lv 85** for every non-flat stat. Under GS scoring a maximum Lv 88 roll varies by stat (9 / 10 / 9.60 / 9.14), so Lv 88 projections use the average maximum, **2581/280 ≈ 9.22 points per roll**. A stage is reachable when the best-case score is at least that stage's benchmark. Results are shown as `Reachable`, `Not reachable`, `Met`, or `Below`; stages already passed are shown as `—`. Reachability is **raw** — the mod gem projection lives in its own tab and is never added here.
 
 The four sheets — **Calculator**, **Mod gem**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
 

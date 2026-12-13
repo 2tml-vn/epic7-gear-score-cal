@@ -93,19 +93,11 @@
     cd: 8 / 7,
   });
 
-  // Lv 88 is normalized onto the same 8-point scale as Lv 85 (its former
-  // 10-point weights × 4/5), so every maximum roll is worth 8 points at both
-  // levels and scores/benchmarks are directly comparable across levels.
-  const L88_WEIGHTS = Object.freeze({
-    atk: 8 / 9,
-    hp: 8 / 9,
-    def: 8 / 9,
-    eff: 8 / 9,
-    er: 8 / 9,
-    spd: 8 / 5,
-    cc: 4 / 3,
-    cd: 1,
-  });
+  // GS scoring: the Lv 85 weights are applied to both levels, so a roll's
+  // points depend only on its raw stat value and kind, never on gear level.
+  // (Lv 88's former native weights — 10-point, then normalized 8-point — are
+  // retired; see the Lv 88 target derivation near canonicalPerRoll.)
+  const L88_WEIGHTS = L85_WEIGHTS;
 
   const PROFILES = Object.freeze({
     epic85: Object.freeze({
@@ -125,9 +117,13 @@
       rarity: "Epic",
       label: "Lv 88 Epic",
       baseRolls: 4,
-      perRoll: 6.432,
-      maxRollPoints: 8,
-      system: "8-point",
+      // Default is derived from the Lv 85 default (6.08 + average reforge
+      // gain per roll); see derivedEpic88PerRoll. maxRollPoints is the
+      // average GS maximum across kinds ((5×9 + 10 + 48/5 + 64/7) / 8), used
+      // only as the reachability fallback when no per-piece maximum is given.
+      perRoll: 23881793 / 3225600,
+      maxRollPoints: 2581 / 280,
+      system: "GS",
       weights: L88_WEIGHTS,
     }),
   });
@@ -293,6 +289,45 @@
     return value === null ? null : canonicalPerRoll(value * (num / den));
   }
 
+  // The Lv 88 target per roll is derived from the Lv 85 target: an Lv 88
+  // piece must match the Lv 85 piece's post-reforge total, so its per-roll
+  // target adds the average reforge gain per roll (average total reforge
+  // gain 854029/71680 spread over 9 rolls). Fraction targets shift exactly;
+  // the inverse shift back-solves the Lv 85 target from an Lv 88 entry.
+  const AVG_REFORGE_PER_ROLL_NUM = 854029;
+  const AVG_REFORGE_PER_ROLL_DEN = 645120;
+
+  function shiftCanonicalPerRoll(canonical, deltaNum, deltaDen) {
+    if (typeof canonical === "string") {
+      const fraction = parsePerRollFraction(canonical);
+      if (!fraction) return null;
+      const num = fraction.num * deltaDen + deltaNum * fraction.den;
+      const den = fraction.den * deltaDen;
+      if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den)) {
+        return canonicalPerRoll(fraction.num / fraction.den + deltaNum / deltaDen);
+      }
+      if (num <= 0) return null;
+      const divisor = gcd(num, den);
+      const reducedNum = num / divisor;
+      const reducedDen = den / divisor;
+      return reducedDen === 1 ? reducedNum : reducedNum + "/" + reducedDen;
+    }
+    return canonicalPerRoll(canonical + deltaNum / deltaDen);
+  }
+
+  function derivedEpic88PerRoll(raw85) {
+    const canonical85 = canonicalPerRoll(raw85);
+    if (canonical85 === null) return PROFILES.epic88.perRoll;
+    const shifted = shiftCanonicalPerRoll(canonical85, AVG_REFORGE_PER_ROLL_NUM, AVG_REFORGE_PER_ROLL_DEN);
+    return shifted === null ? PROFILES.epic88.perRoll : shifted;
+  }
+
+  function epic85PerRollFromEpic88(raw88) {
+    const canonical88 = canonicalPerRoll(raw88);
+    if (canonical88 === null) return null;
+    return shiftCanonicalPerRoll(canonical88, -AVG_REFORGE_PER_ROLL_NUM, AVG_REFORGE_PER_ROLL_DEN);
+  }
+
   // Text for a Target / roll box: the stored form verbatim (fraction strings
   // shown as typed, reduced), or "" when there is no valid stored value.
   function formatPerRollInput(stored) {
@@ -327,14 +362,12 @@
   const DEFAULT_TARGET_PROFILE_ID = "default";
 
   function targetProfilePerRoll(perRoll) {
-    const out = {};
-    Object.values(PROFILES).forEach(function (gearProfile) {
-      const stored = canonicalPerRoll(
-        perRoll && typeof perRoll === "object" ? perRoll[gearProfile.key] : undefined
-      );
-      out[gearProfile.key] = stored === null ? gearProfile.perRoll : stored;
-    });
-    return out;
+    const raw85 = perRoll && typeof perRoll === "object" ? perRoll.epic85 : undefined;
+    const stored85 = canonicalPerRoll(raw85);
+    const epic85 = stored85 === null ? PROFILES.epic85.perRoll : stored85;
+    // The Lv 88 target is always derived from Lv 85 (see
+    // derivedEpic88PerRoll); any stored epic88 value is superseded.
+    return { epic85: epic85, epic88: derivedEpic88PerRoll(epic85) };
   }
 
   // The Default profile carries any legacy {epic85, epic88} targets, or the
@@ -1490,6 +1523,8 @@
     parsePerRollFraction: parsePerRollFraction,
     canonicalPerRoll: canonicalPerRoll,
     scalePerRollBy: scalePerRollBy,
+    derivedEpic88PerRoll: derivedEpic88PerRoll,
+    epic85PerRollFromEpic88: epic85PerRollFromEpic88,
     formatPerRollInput: formatPerRollInput,
     DEFAULT_TARGET_PROFILE_ID: DEFAULT_TARGET_PROFILE_ID,
     defaultTargetProfiles: defaultTargetProfiles,

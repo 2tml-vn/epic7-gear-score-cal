@@ -30,7 +30,8 @@
     resolvePerRoll,
     parsePerRollValue,
     canonicalPerRoll,
-    scalePerRollBy,
+    derivedEpic88PerRoll,
+    epic85PerRollFromEpic88,
     formatPerRollInput,
     DEFAULT_TARGET_PROFILE_ID,
     defaultTargetProfiles,
@@ -204,6 +205,16 @@
     }
     approxEl.textContent = "≈ " + fmt(value, 6);
     approxEl.hidden = false;
+  }
+
+  // The profile dialog's Lv 88 field is auto-derived from its Lv 85 field
+  // (Lv 85 target + average reforge gain per roll); keep it in sync live and
+  // refresh both approximation readouts.
+  function syncDialog88From85() {
+    const canonical85 = canonicalPerRoll(els.profileTarget85.value);
+    els.profileTarget88.value = canonical85 === null ? "" : formatPerRollInput(derivedEpic88PerRoll(canonical85));
+    syncApprox(els.profileTarget85, els.profileTarget85Approx);
+    syncApprox(els.profileTarget88, els.profileTarget88Approx);
   }
 
   // Switching the active target profile only changes which pair of targets
@@ -587,7 +598,7 @@
   }
 
   function benchmarkSystem(profile) {
-    return "8-point system";
+    return profile.key === "epic88" ? "GS scoring" : "8-point system";
   }
 
   // Benchmarks show the active target profile only: one card per gear level,
@@ -614,7 +625,7 @@
         '<div class="bench-facts">' +
         "<span>" + profile.baseRolls + " base rolls</span>" +
         "<span>" + totalRolls(profile) + " at +15</span>" +
-        "<span>max " + profile.maxRollPoints + " pts</span>" +
+        "<span>max " + (profile.key === "epic88" ? "9–10 GS pts" : profile.maxRollPoints + " pts") + "</span>" +
         "</div>" +
         '<table class="bench-table">' +
         "<thead><tr><th>Stage</th><th>Rolls</th><th>Calculation</th><th>Benchmark</th></tr></thead>" +
@@ -647,9 +658,7 @@
   }
 
   function formulaFor(level) {
-    if (level === 88) {
-      return "= (ATK% + HP% + DEF% + EFF% + ER%) × 8/9 + SPD × 8/5 + CC% × 4/3 + CD% × 1";
-    }
+    // GS scoring: the same (Lv 85) formula applies at both levels.
     return "= ATK% + HP% + DEF% + EFF% + ER% + SPD × 2 + CC% × 8/5 + CD% × 8/7";
   }
 
@@ -700,8 +709,8 @@
       note = "Fill at least one slot to calculate best-case reachability. Benchmarks are shown for reference.";
     } else if (remaining > 0) {
       note =
-        "Best-case = current score + " + profile.maxRollPoints +
-        " pts per remaining roll (" + remaining + " to +15). A stage is reachable when its best-case meets its benchmark.";
+        "Best-case = current score + " + (profile.key === "epic88" ? fmt(profile.maxRollPoints) + " pts (average max)" : profile.maxRollPoints + " pts") +
+        " per remaining roll (" + remaining + " to +15). A stage is reachable when its best-case meets its benchmark.";
     } else {
       note = "This gear is at +15; no further upgrades remain.";
     }
@@ -1295,8 +1304,7 @@
       els.profileConfirm.textContent = "Delete profile";
     }
     if (!isDelete) {
-      syncApprox(els.profileTarget85, els.profileTarget85Approx);
-      syncApprox(els.profileTarget88, els.profileTarget88Approx);
+      syncDialog88From85();
     }
     if (typeof els.profileDialog.showModal === "function") {
       if (!els.profileDialog.open) els.profileDialog.showModal();
@@ -1342,12 +1350,11 @@
       return;
     }
     const target85 = canonicalPerRoll(els.profileTarget85.value);
-    const target88 = canonicalPerRoll(els.profileTarget88.value);
-    if (target85 === null || target88 === null) {
-      showProfileError("Both targets must be positive numbers or fractions (e.g. 213/35).");
+    if (target85 === null) {
+      showProfileError("Lv 85 target must be a positive number or fraction (e.g. 227/35). Lv 88 is derived from it automatically.");
       return;
     }
-    const perRoll = { epic85: target85, epic88: target88 };
+    const perRoll = { epic85: target85, epic88: derivedEpic88PerRoll(target85) };
     if (mode === "edit") {
       const targetProfile = state.targetProfiles.find(function (profile) { return profile.id === profileDialogTargetId; });
       if (!targetProfile) {
@@ -1390,7 +1397,7 @@
 
   function saveState() {
     const payload = {
-      version: 3,
+      version: 4,
       level: state.level,
       targetProfiles: state.targetProfiles.map(function (profile) {
         return {
@@ -1494,27 +1501,13 @@
     // Target profiles (v2), migrating a legacy v1 per-{epic85,epic88} save
     // into a Default profile carrying those values. Any legacy inventory in
     // the save is intentionally ignored and dropped on the next save.
-    // Saves older than v3 stored Lv 88 targets on the former 10-point scale;
-    // rescale those epic88 values by 4/5 onto the normalized 8-point scale
-    // (fraction strings scale exactly via scalePerRollBy) before normalizing.
-    const migrate88 = Number(saved.version) !== 3;
-    const migratedPerRoll = function (perRoll) {
-      if (!migrate88 || !perRoll || typeof perRoll !== "object" || perRoll.epic88 === undefined) return perRoll;
-      const copy = Object.assign({}, perRoll);
-      copy.epic88 = scalePerRollBy(perRoll.epic88, 4, 5);
-      return copy;
-    };
+    // Since v4 the Lv 88 target is derived from Lv 85 (GS scoring plus the
+    // average reforge gain per roll), so normalization recomputes every
+    // epic88 value from epic85 and supersedes whatever older saves stored.
     if (Array.isArray(saved.targetProfiles)) {
-      const profiles = migrate88
-        ? saved.targetProfiles.map(function (entry) {
-            return entry && typeof entry === "object"
-              ? Object.assign({}, entry, { perRoll: migratedPerRoll(entry.perRoll) })
-              : entry;
-          })
-        : saved.targetProfiles;
-      state.targetProfiles = normalizeTargetProfiles(profiles, migratedPerRoll(saved.perRoll));
+      state.targetProfiles = normalizeTargetProfiles(saved.targetProfiles, saved.perRoll);
     } else {
-      state.targetProfiles = defaultTargetProfiles(migratedPerRoll(saved.perRoll));
+      state.targetProfiles = defaultTargetProfiles(saved.perRoll);
     }
     const activeProfile = getTargetProfile(state.targetProfiles, saved.activeTargetProfileId);
     if (activeProfile) state.activeTargetProfileId = activeProfile.id;
@@ -1597,14 +1590,20 @@
   });
 
   els.targetPerRoll.addEventListener("input", function (event) {
-    const stored = canonicalPerRoll(event.target.value);
     const profile = currentProfile();
     const targetProfile = activeTargetProfile();
-    // Edits only the active profile's target for the current gear level.
+    // The Lv 85 target is the single source of truth: editing at Lv 85 sets
+    // it directly, editing at Lv 88 back-solves it (Lv 88 is derived).
     // Stage, slots and rolls are untouched, so this also works mid-enhancement.
     // Invalid or partial input (e.g. "213/") assigns nothing, as before.
-    if (profile && targetProfile && stored !== null) {
-      targetProfile.perRoll[profile.key] = stored;
+    if (profile && targetProfile) {
+      const epic85 = profile.key === "epic88"
+        ? epic85PerRollFromEpic88(event.target.value)
+        : canonicalPerRoll(event.target.value);
+      if (epic85 !== null) {
+        targetProfile.perRoll.epic85 = epic85;
+        targetProfile.perRoll.epic88 = derivedEpic88PerRoll(epic85);
+      }
     }
     syncApprox(event.target, els.targetPerRollApprox);
     render();
@@ -1619,13 +1618,10 @@
     }
   });
 
-  // Approximation readouts in the profile dialog are live UI only; nothing is
-  // saved until the dialog is confirmed.
-  els.profileTarget85.addEventListener("input", function (event) {
-    syncApprox(event.target, els.profileTarget85Approx);
-  });
-  els.profileTarget88.addEventListener("input", function (event) {
-    syncApprox(event.target, els.profileTarget88Approx);
+  // The profile dialog's Lv 88 field auto-derives from its Lv 85 field live
+  // (the Lv 88 input itself is read-only); nothing is saved until confirmed.
+  els.profileTarget85.addEventListener("input", function () {
+    syncDialog88From85();
   });
 
   els.enhanceControl.addEventListener("click", function (event) {
