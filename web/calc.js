@@ -208,11 +208,90 @@
     return { total: total, rows: rows };
   }
 
+  // Target per roll may be stored as a number or as a reduced fraction string
+  // (e.g. "213/35"). The fraction string is the precise stored form; every
+  // calculation uses its unrounded value and rounding happens only when
+  // displaying (fmt / toFixed at the display sites).
+  function gcd(a, b) {
+    let x = Math.abs(a);
+    let y = Math.abs(b);
+    while (y) {
+      const t = y;
+      y = x % y;
+      x = t;
+    }
+    return x;
+  }
+
+  // Reduced { num, den } (den > 0) for a fraction-form string such as "213/35";
+  // anything else — decimals, non-integers, zero denominator, non-positive
+  // value, integers beyond the safe range — returns null.
+  function parsePerRollFraction(raw) {
+    if (typeof raw !== "string") return null;
+    const match = /^([+-]?\d+)\s*\/\s*([+-]?\d+)$/.exec(raw.trim());
+    if (!match) return null;
+    let num = Number(match[1]);
+    let den = Number(match[2]);
+    if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den) || den === 0) return null;
+    if (!(num / den > 0)) return null;
+    const divisor = gcd(num, den);
+    num /= divisor;
+    den /= divisor;
+    if (den < 0) {
+      num = -num;
+      den = -den;
+    }
+    return { num: num, den: den };
+  }
+
+  // The unrounded numeric value of a target per roll (number, decimal string,
+  // or fraction string), or null when invalid.
+  function parsePerRollValue(raw) {
+    if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? raw : null;
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const fraction = parsePerRollFraction(trimmed);
+    if (fraction) return fraction.num / fraction.den;
+    if (trimmed.indexOf("/") !== -1 || /^[+-]?0x/i.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+
+  // The stored form of a target per roll: a reduced fraction string for
+  // fraction input (or an integer number when the reduced denominator is 1),
+  // a number for decimal input, or null when invalid.
+  function canonicalPerRoll(raw) {
+    const fraction = parsePerRollFraction(raw);
+    if (fraction) {
+      return fraction.den === 1 ? fraction.num : fraction.num + "/" + fraction.den;
+    }
+    return parsePerRollValue(raw);
+  }
+
+  // Text for a Target / roll box: the stored form verbatim (fraction strings
+  // shown as typed, reduced), or "" when there is no valid stored value.
+  function formatPerRollInput(stored) {
+    const canonical = canonicalPerRoll(stored);
+    return canonical === null ? "" : String(canonical);
+  }
+
+  // Benchmark for one stage from the precise fraction when the target was
+  // entered as one — (rolls * num) / den is a single correctly-rounded
+  // division — otherwise the plain rolls * target double product.
+  function benchmarkForRolls(perRoll, rolls, target) {
+    const fraction = parsePerRollFraction(perRoll);
+    if (fraction && Number.isSafeInteger(rolls * fraction.num)) {
+      return (rolls * fraction.num) / fraction.den;
+    }
+    return rolls * target;
+  }
+
   // The target per roll is user-adjustable; an invalid override falls back to
   // the profile's reference value. PROFILES is frozen and never mutated.
   function resolvePerRoll(profile, perRoll) {
-    const n = Number(perRoll);
-    return Number.isFinite(n) && n > 0 ? n : profile.perRoll;
+    const n = parsePerRollValue(perRoll);
+    return n !== null ? n : profile.perRoll;
   }
 
   // ---------- Target profiles ----------
@@ -226,10 +305,10 @@
   function targetProfilePerRoll(perRoll) {
     const out = {};
     Object.values(PROFILES).forEach(function (gearProfile) {
-      out[gearProfile.key] = resolvePerRoll(
-        gearProfile,
+      const stored = canonicalPerRoll(
         perRoll && typeof perRoll === "object" ? perRoll[gearProfile.key] : undefined
       );
+      out[gearProfile.key] = stored === null ? gearProfile.perRoll : stored;
     });
     return out;
   }
@@ -501,7 +580,7 @@
     const target = resolvePerRoll(profile, perRoll);
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);
-      const benchmark = rolls * target;
+      const benchmark = benchmarkForRolls(perRoll, rolls, target);
       return {
         stage: stage,
         rolls: rolls,
@@ -867,7 +946,7 @@
 
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);
-      const benchmark = rolls * target + benchDelta;
+      const benchmark = benchmarkForRolls(perRoll, rolls, target) + benchDelta;
 
       if (stage < currentStage) {
         return {
@@ -1383,6 +1462,10 @@
     buildBenchmarkTable: buildBenchmarkTable,
     buildReachability: buildReachability,
     resolvePerRoll: resolvePerRoll,
+    parsePerRollValue: parsePerRollValue,
+    parsePerRollFraction: parsePerRollFraction,
+    canonicalPerRoll: canonicalPerRoll,
+    formatPerRollInput: formatPerRollInput,
     DEFAULT_TARGET_PROFILE_ID: DEFAULT_TARGET_PROFILE_ID,
     defaultTargetProfiles: defaultTargetProfiles,
     normalizeTargetProfiles: normalizeTargetProfiles,

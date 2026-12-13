@@ -63,7 +63,10 @@
             </div>
             <div class="setup-group">
               <label class="setup-label" for="target-per-roll">Target / roll</label>
-              <input id="target-per-roll" class="target-input" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Benchmark target per roll for this gear profile" />
+              <div class="target-input-row">
+                <input id="target-per-roll" class="target-input" type="text" placeholder="6.08 or 213/35" autocomplete="off" spellcheck="false" aria-label="Benchmark target per roll for this gear profile (decimal or fraction)" />
+                <span id="target-per-roll-approx" class="target-approx" title="Approximate decimal value — calculation uses the exact fraction" hidden></span>
+              </div>
             </div>
             <div class="setup-group">
               <span class="setup-label">Enhance</span>
@@ -293,7 +296,7 @@
                 <li><strong>Benchmark</strong> = rolls × target per roll from the active target profile (Default: 6.08 / 8.04 per level; each profile keeps its own pair).</li>
                 <li><strong>Max roll value</strong> = 8 points on Lv 85, 10 points on Lv 88 — every non-flat stat.</li>
                 <li><strong>Reachability</strong> = current score + remaining rolls × max roll value ≥ benchmark.</li>
-                <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 6.0857 ≈ 6.08</code>.</li>
+                <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 213/35 ≈ 6.0857 ≈ 6.08</code>. Target / roll accepts decimals and fractions such as <code>213/35</code> (stored reduced); the small <code>≈</code> readout beside a fraction box is display-only — calculations use the precise fraction.</li>
                 <li>The Lv 88 target of 8.04 is the calibrated 10-point-system average per roll.</li>
                 <li>Main stats and set bonuses are not part of the weighted scores. On Lv 85, a marked flat adds 8 points to the gear score per counted roll: <strong>Good</strong> counts its base roll plus every roll added into that flat; <strong>Fine</strong> counts only its base roll, so added rolls give no further bonus. Unmarked (<strong>none</strong>) flats count for nothing. The Bench values are unchanged by flats. Lv 88 ignores flats.</li>
                 <li>Examples: a Good flat with no added rolls adds 8, with one added roll 16, with two 24; a Fine flat adds 8 no matter how many rolls land on it. The bonus also applies to best-case scores, so the reachability verdict is unchanged.</li>
@@ -347,11 +350,17 @@
           </label>
           <label class="sync-field">
             <span>Lv 85 target / roll</span>
-            <input id="profile-target-85" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Lv 85 target per roll" />
+            <span class="target-input-row">
+              <input id="profile-target-85" class="target-input" type="text" placeholder="6.08 or 213/35" autocomplete="off" spellcheck="false" aria-label="Lv 85 target per roll (decimal or fraction)" />
+              <span id="profile-target-85-approx" class="target-approx" title="Approximate decimal value — calculation uses the exact fraction" hidden></span>
+            </span>
           </label>
           <label class="sync-field">
             <span>Lv 88 target / roll</span>
-            <input id="profile-target-88" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Lv 88 target per roll" />
+            <span class="target-input-row">
+              <input id="profile-target-88" class="target-input" type="text" placeholder="8.04 or 201/25" autocomplete="off" spellcheck="false" aria-label="Lv 88 target per roll (decimal or fraction)" />
+              <span id="profile-target-88-approx" class="target-approx" title="Approximate decimal value — calculation uses the exact fraction" hidden></span>
+            </span>
           </label>
         </div>
         <p id="profile-error" class="sync-error" role="alert" hidden></p>

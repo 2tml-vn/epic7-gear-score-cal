@@ -28,6 +28,9 @@
     resolveFlatAdjustment,
     flatAdjustmentParts,
     resolvePerRoll,
+    parsePerRollValue,
+    canonicalPerRoll,
+    formatPerRollInput,
     DEFAULT_TARGET_PROFILE_ID,
     defaultTargetProfiles,
     normalizeTargetProfiles,
@@ -73,6 +76,7 @@
     profileChip: document.getElementById("profile-chip"),
     levelControl: document.getElementById("level-control"),
     targetPerRoll: document.getElementById("target-per-roll"),
+    targetPerRollApprox: document.getElementById("target-per-roll-approx"),
     enhanceControl: document.getElementById("enhance-control"),
     rollCount: document.getElementById("roll-count"),
     statRows: document.getElementById("stat-rows"),
@@ -95,7 +99,9 @@
     profileFields: document.getElementById("profile-fields"),
     profileName: document.getElementById("profile-name"),
     profileTarget85: document.getElementById("profile-target-85"),
+    profileTarget85Approx: document.getElementById("profile-target-85-approx"),
     profileTarget88: document.getElementById("profile-target-88"),
+    profileTarget88Approx: document.getElementById("profile-target-88-approx"),
     profileError: document.getElementById("profile-error"),
     profileCancel: document.getElementById("profile-cancel"),
     profileConfirm: document.getElementById("profile-confirm"),
@@ -166,6 +172,37 @@
       gearProfile,
       targetProfile && targetProfile.perRoll ? targetProfile.perRoll[gearProfile.key] : undefined
     );
+  }
+
+  // The active profile's stored Target/roll for a gear profile, exactly as
+  // stored (number or reduced fraction string like "213/35"), with the gear
+  // profile's own default as fallback. Benchmarks receive this stored form so
+  // fraction targets calculate from the precise fraction; displays use the
+  // resolved number from activeTargetFor above.
+  function storedTargetFor(gearProfile) {
+    const targetProfile = activeTargetProfile();
+    const stored = targetProfile && targetProfile.perRoll ? targetProfile.perRoll[gearProfile.key] : undefined;
+    return stored === undefined ? gearProfile.perRoll : stored;
+  }
+
+  function storedTargetInput(gearProfile) {
+    return formatPerRollInput(storedTargetFor(gearProfile));
+  }
+
+  // Show the decimal approximation beside a Target / roll box iff its current
+  // text is a fraction. Display-only: the readout is never parsed back, saved,
+  // or used in any calculation.
+  function syncApprox(inputEl, approxEl) {
+    if (!inputEl || !approxEl) return;
+    const canonical = canonicalPerRoll(inputEl.value);
+    const value = typeof canonical === "string" ? parsePerRollValue(canonical) : null;
+    if (value === null) {
+      approxEl.hidden = true;
+      approxEl.textContent = "";
+      return;
+    }
+    approxEl.textContent = "≈ " + fmt(value, 6);
+    approxEl.hidden = false;
   }
 
   // Switching the active target profile only changes which pair of targets
@@ -561,7 +598,10 @@
       const target = targetProfile && targetProfile.perRoll
         ? resolvePerRoll(profile, targetProfile.perRoll[profile.key])
         : profile.perRoll;
-      const rows = buildBenchmarkTable(profile, target);
+      const storedTarget = targetProfile && targetProfile.perRoll
+        ? targetProfile.perRoll[profile.key]
+        : target;
+      const rows = buildBenchmarkTable(profile, storedTarget);
       const card = document.createElement("article");
       card.className = "bench-card";
       card.dataset.gearProfile = profile.key;
@@ -823,7 +863,7 @@
         stage,
         score.total,
         hasStats,
-        target,
+        storedTargetFor(profile),
         countPresentFlats(data.flats),
         data.flatRolls,
         data.flats,
@@ -1110,8 +1150,9 @@
     const targetKey = (activeProfile ? activeProfile.id : "") + "|" + profile.key;
     if (targetKey !== targetInputProfileKey || document.activeElement !== els.targetPerRoll) {
       targetInputProfileKey = targetKey;
-      els.targetPerRoll.value = String(target);
+      els.targetPerRoll.value = storedTargetInput(profile);
     }
+    syncApprox(els.targetPerRoll, els.targetPerRollApprox);
     renderProfileControls();
     els.rollCount.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
     els.totalScore.textContent = fmt(score.total + flatAdjustment);
@@ -1132,7 +1173,7 @@
       displayStage,
       score.total,
       hasStats,
-      target,
+      storedTargetFor(profile),
       flatCount,
       data.flatRolls,
       data.flats
@@ -1228,29 +1269,33 @@
       els.profileDialogTitle.textContent = "New profile";
       els.profileDialogSummary.textContent = "A profile stores one Target / roll for Lv 85 and one for Lv 88.";
       els.profileName.value = "";
-      els.profileTarget85.value = String(PROFILES.epic85.perRoll);
-      els.profileTarget88.value = String(PROFILES.epic88.perRoll);
+      els.profileTarget85.value = formatPerRollInput(PROFILES.epic85.perRoll);
+      els.profileTarget88.value = formatPerRollInput(PROFILES.epic88.perRoll);
       els.profileConfirm.textContent = "Create profile";
     } else if (mode === "duplicate") {
       els.profileDialogTitle.textContent = "Duplicate profile";
       els.profileDialogSummary.textContent = "Copy of \"" + activeProfile.name + "\" — adjust the name and targets if you like.";
       els.profileName.value = uniqueProfileName(activeProfile.name + " copy", null);
-      els.profileTarget85.value = String(activeProfile.perRoll.epic85);
-      els.profileTarget88.value = String(activeProfile.perRoll.epic88);
+      els.profileTarget85.value = formatPerRollInput(activeProfile.perRoll.epic85);
+      els.profileTarget88.value = formatPerRollInput(activeProfile.perRoll.epic88);
       els.profileConfirm.textContent = "Create duplicate";
     } else if (mode === "edit") {
       els.profileDialogTitle.textContent = "Edit profile";
       els.profileDialogSummary.textContent = "Changes apply to this profile only, at any enhancement stage.";
       els.profileName.value = activeProfile.name;
-      els.profileTarget85.value = String(activeProfile.perRoll.epic85);
-      els.profileTarget88.value = String(activeProfile.perRoll.epic88);
+      els.profileTarget85.value = formatPerRollInput(activeProfile.perRoll.epic85);
+      els.profileTarget88.value = formatPerRollInput(activeProfile.perRoll.epic88);
       els.profileConfirm.textContent = "Save profile";
     } else {
       els.profileDialogTitle.textContent = "Delete profile";
       els.profileDialogSummary.textContent =
-        "Delete \"" + activeProfile.name + "\" (Lv 85 " + fmt(activeProfile.perRoll.epic85) +
-        " / roll, Lv 88 " + fmt(activeProfile.perRoll.epic88) + " / roll)? This cannot be undone.";
+        "Delete \"" + activeProfile.name + "\" (Lv 85 " + fmt(resolvePerRoll(PROFILES.epic85, activeProfile.perRoll.epic85)) +
+        " / roll, Lv 88 " + fmt(resolvePerRoll(PROFILES.epic88, activeProfile.perRoll.epic88)) + " / roll)? This cannot be undone.";
       els.profileConfirm.textContent = "Delete profile";
+    }
+    if (!isDelete) {
+      syncApprox(els.profileTarget85, els.profileTarget85Approx);
+      syncApprox(els.profileTarget88, els.profileTarget88Approx);
     }
     if (typeof els.profileDialog.showModal === "function") {
       if (!els.profileDialog.open) els.profileDialog.showModal();
@@ -1295,10 +1340,10 @@
       els.profileName.focus();
       return;
     }
-    const target85 = Number(els.profileTarget85.value);
-    const target88 = Number(els.profileTarget88.value);
-    if (!Number.isFinite(target85) || target85 <= 0 || !Number.isFinite(target88) || target88 <= 0) {
-      showProfileError("Both targets must be positive numbers.");
+    const target85 = canonicalPerRoll(els.profileTarget85.value);
+    const target88 = canonicalPerRoll(els.profileTarget88.value);
+    if (target85 === null || target88 === null) {
+      showProfileError("Both targets must be positive numbers or fractions (e.g. 213/35).");
       return;
     }
     const perRoll = { epic85: target85, epic88: target88 };
@@ -1534,21 +1579,35 @@
   });
 
   els.targetPerRoll.addEventListener("input", function (event) {
-    const n = Number(event.target.value);
+    const stored = canonicalPerRoll(event.target.value);
     const profile = currentProfile();
     const targetProfile = activeTargetProfile();
     // Edits only the active profile's target for the current gear level.
     // Stage, slots and rolls are untouched, so this also works mid-enhancement.
-    if (profile && targetProfile && event.target.value !== "" && Number.isFinite(n) && n > 0) {
-      targetProfile.perRoll[profile.key] = n;
+    // Invalid or partial input (e.g. "213/") assigns nothing, as before.
+    if (profile && targetProfile && stored !== null) {
+      targetProfile.perRoll[profile.key] = stored;
     }
+    syncApprox(event.target, els.targetPerRollApprox);
     render();
     scheduleSave();
   });
 
   els.targetPerRoll.addEventListener("change", function () {
     const profile = currentProfile();
-    if (profile) els.targetPerRoll.value = String(activeTargetFor(profile));
+    if (profile) {
+      els.targetPerRoll.value = storedTargetInput(profile);
+      syncApprox(els.targetPerRoll, els.targetPerRollApprox);
+    }
+  });
+
+  // Approximation readouts in the profile dialog are live UI only; nothing is
+  // saved until the dialog is confirmed.
+  els.profileTarget85.addEventListener("input", function (event) {
+    syncApprox(event.target, els.profileTarget85Approx);
+  });
+  els.profileTarget88.addEventListener("input", function (event) {
+    syncApprox(event.target, els.profileTarget88Approx);
   });
 
   els.enhanceControl.addEventListener("click", function (event) {

@@ -460,15 +460,39 @@ html[data-theme="light"] .icon-sun {
   -moz-appearance: textfield;
 }
 
-.target-input::-webkit-outer-spin-button,
-.target-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
 .target-input:focus {
   border-color: var(--accent);
   background: var(--panel-3);
+}
+
+.target-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* In the profile dialog the input shares its grid column with the readout. */
+.sync-field .target-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+/* Read-only decimal approximation shown only for fraction targets. */
+.target-approx {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.target-approx[hidden] {
+  display: none;
 }
 
 /* ---------- Target profiles ---------- */
