@@ -93,15 +93,18 @@
     cd: 8 / 7,
   });
 
+  // Lv 88 is normalized onto the same 8-point scale as Lv 85 (its former
+  // 10-point weights × 4/5), so every maximum roll is worth 8 points at both
+  // levels and scores/benchmarks are directly comparable across levels.
   const L88_WEIGHTS = Object.freeze({
-    atk: 10 / 9,
-    hp: 10 / 9,
-    def: 10 / 9,
-    eff: 10 / 9,
-    er: 10 / 9,
-    spd: 2,
-    cc: 5 / 3,
-    cd: 5 / 4,
+    atk: 8 / 9,
+    hp: 8 / 9,
+    def: 8 / 9,
+    eff: 8 / 9,
+    er: 8 / 9,
+    spd: 8 / 5,
+    cc: 4 / 3,
+    cd: 1,
   });
 
   const PROFILES = Object.freeze({
@@ -122,9 +125,9 @@
       rarity: "Epic",
       label: "Lv 88 Epic",
       baseRolls: 4,
-      perRoll: 8.04,
-      maxRollPoints: 10,
-      system: "10-point",
+      perRoll: 6.432,
+      maxRollPoints: 8,
+      system: "8-point",
       weights: L88_WEIGHTS,
     }),
   });
@@ -267,6 +270,27 @@
       return fraction.den === 1 ? fraction.num : fraction.num + "/" + fraction.den;
     }
     return parsePerRollValue(raw);
+  }
+
+  // Scale a stored target per roll by num/den, staying in canonical stored
+  // form (fraction strings scale exactly: "201/25" × 4/5 → "804/125");
+  // invalid input returns null. Used once, when migrating pre-v3 saves whose
+  // Lv 88 targets were stored on the former 10-point scale.
+  function scalePerRollBy(raw, num, den) {
+    const fraction = parsePerRollFraction(raw);
+    if (fraction) {
+      let scaledNum = fraction.num * num;
+      let scaledDen = fraction.den * den;
+      if (!Number.isSafeInteger(scaledNum) || !Number.isSafeInteger(scaledDen)) {
+        return canonicalPerRoll((fraction.num / fraction.den) * (num / den));
+      }
+      const divisor = gcd(scaledNum, scaledDen);
+      scaledNum /= divisor;
+      scaledDen /= divisor;
+      return scaledDen === 1 ? scaledNum : scaledNum + "/" + scaledDen;
+    }
+    const value = parsePerRollValue(raw);
+    return value === null ? null : canonicalPerRoll(value * (num / den));
   }
 
   // Text for a Target / roll box: the stored form verbatim (fraction strings
@@ -1465,6 +1489,7 @@
     parsePerRollValue: parsePerRollValue,
     parsePerRollFraction: parsePerRollFraction,
     canonicalPerRoll: canonicalPerRoll,
+    scalePerRollBy: scalePerRollBy,
     formatPerRollInput: formatPerRollInput,
     DEFAULT_TARGET_PROFILE_ID: DEFAULT_TARGET_PROFILE_ID,
     defaultTargetProfiles: defaultTargetProfiles,

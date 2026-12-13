@@ -30,6 +30,7 @@
     resolvePerRoll,
     parsePerRollValue,
     canonicalPerRoll,
+    scalePerRollBy,
     formatPerRollInput,
     DEFAULT_TARGET_PROFILE_ID,
     defaultTargetProfiles,
@@ -586,7 +587,7 @@
   }
 
   function benchmarkSystem(profile) {
-    return profile.key === "epic88" ? "10-point system" : "8-point system";
+    return "8-point system";
   }
 
   // Benchmarks show the active target profile only: one card per gear level,
@@ -647,7 +648,7 @@
 
   function formulaFor(level) {
     if (level === 88) {
-      return "= (ATK% + HP% + DEF% + EFF% + ER%) × 10/9 + SPD × 2 + CC% × 5/3 + CD% × 5/4";
+      return "= (ATK% + HP% + DEF% + EFF% + ER%) × 8/9 + SPD × 8/5 + CC% × 4/3 + CD% × 1";
     }
     return "= ATK% + HP% + DEF% + EFF% + ER% + SPD × 2 + CC% × 8/5 + CD% × 8/7";
   }
@@ -1389,7 +1390,7 @@
 
   function saveState() {
     const payload = {
-      version: 2,
+      version: 3,
       level: state.level,
       targetProfiles: state.targetProfiles.map(function (profile) {
         return {
@@ -1493,10 +1494,27 @@
     // Target profiles (v2), migrating a legacy v1 per-{epic85,epic88} save
     // into a Default profile carrying those values. Any legacy inventory in
     // the save is intentionally ignored and dropped on the next save.
+    // Saves older than v3 stored Lv 88 targets on the former 10-point scale;
+    // rescale those epic88 values by 4/5 onto the normalized 8-point scale
+    // (fraction strings scale exactly via scalePerRollBy) before normalizing.
+    const migrate88 = Number(saved.version) !== 3;
+    const migratedPerRoll = function (perRoll) {
+      if (!migrate88 || !perRoll || typeof perRoll !== "object" || perRoll.epic88 === undefined) return perRoll;
+      const copy = Object.assign({}, perRoll);
+      copy.epic88 = scalePerRollBy(perRoll.epic88, 4, 5);
+      return copy;
+    };
     if (Array.isArray(saved.targetProfiles)) {
-      state.targetProfiles = normalizeTargetProfiles(saved.targetProfiles, saved.perRoll);
+      const profiles = migrate88
+        ? saved.targetProfiles.map(function (entry) {
+            return entry && typeof entry === "object"
+              ? Object.assign({}, entry, { perRoll: migratedPerRoll(entry.perRoll) })
+              : entry;
+          })
+        : saved.targetProfiles;
+      state.targetProfiles = normalizeTargetProfiles(profiles, migratedPerRoll(saved.perRoll));
     } else {
-      state.targetProfiles = defaultTargetProfiles(saved.perRoll);
+      state.targetProfiles = defaultTargetProfiles(migratedPerRoll(saved.perRoll));
     }
     const activeProfile = getTargetProfile(state.targetProfiles, saved.activeTargetProfileId);
     if (activeProfile) state.activeTargetProfileId = activeProfile.id;
