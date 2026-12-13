@@ -35,7 +35,6 @@
       <nav class="sheet-tabs" role="tablist" aria-label="Sheets">
         <button class="sheet-tab is-active" type="button" data-view="calculator" role="tab" aria-selected="true">Calculator</button>
         <button class="sheet-tab" type="button" data-view="modgem" role="tab" aria-selected="false">Mod gem</button>
-        <button class="sheet-tab" type="button" data-view="inventory" role="tab" aria-selected="false">Inventory</button>
         <button class="sheet-tab" type="button" data-view="benchmarks" role="tab" aria-selected="false">Benchmarks</button>
         <button class="sheet-tab" type="button" data-view="reference" role="tab" aria-selected="false">Reference</button>
         <span class="tab-spacer"></span>
@@ -45,6 +44,16 @@
       <main class="sheet-area">
         <section id="view-calculator" class="sheet-view is-active" aria-label="Calculator">
           <div class="setup-bar sheet-panel">
+            <div class="setup-group">
+              <label class="setup-label" for="target-profile-select">Profile</label>
+              <div class="profile-controls">
+                <select id="target-profile-select" class="profile-select" aria-label="Active target profile"></select>
+                <button id="profile-new" class="button profile-action" type="button" title="Create a new target profile">New</button>
+                <button id="profile-edit" class="button profile-action" type="button" title="Rename the active profile and edit both of its targets">Edit</button>
+                <button id="profile-duplicate" class="button profile-action" type="button" title="Duplicate the active profile">Duplicate</button>
+                <button id="profile-delete" class="button profile-action" type="button" title="Delete the active profile">Delete</button>
+              </div>
+            </div>
             <div class="setup-group">
               <span class="setup-label">Level</span>
               <div class="segmented" id="level-control" role="group" aria-label="Gear level">
@@ -71,7 +80,6 @@
               <span id="roll-count" class="roll-count">4 / 9</span>
               <span class="roll-label">rolls</span>
             </div>
-            <button id="save-to-inventory" class="button primary setup-save" type="button" title="Save this gear to the inventory (available at +15)">Save to inventory</button>
             <button id="sync-to-fribbels" class="button setup-sync" type="button" title="Write this +15 gear into fribbels_data.json so Fribbels can load it">Sync to Fribbels</button>
           </div>
 
@@ -209,37 +217,16 @@
           </div>
         </section>
 
-        <section id="view-inventory" class="sheet-view" aria-label="Inventory" hidden>
-          <div class="view-heading inventory-heading">
-            <div>
-              <h2>Inventory</h2>
-              <p>Review the substats and every possible Greater mod conversion of any saved +15 gear.</p>
-            </div>
-          </div>
-          <div class="inventory-layout">
-            <div class="sheet-panel inventory-list-panel">
-              <div class="panel-heading compact"><h2>Saved gears</h2></div>
-              <div class="inventory-list-bar">
-                <label class="setup-label" for="inventory-sort">Sort</label>
-                <select id="inventory-sort" class="inventory-sort" aria-label="Sort saved gears">
-                  <option value="saved">Saved order</option>
-                  <option value="name">Name</option>
-                  <option value="score">Score (high → low)</option>
-                </select>
-              </div>
-              <div id="inventory-list" class="inventory-list"></div>
-            </div>
-            <div class="sheet-panel inventory-detail-panel">
-              <div id="inventory-detail" class="inventory-detail"></div>
-              <div id="inventory-detail-tables" class="inventory-tables"></div>
-            </div>
-          </div>
-        </section>
-
         <section id="view-benchmarks" class="sheet-view" aria-label="Benchmarks" hidden>
-          <div class="view-heading">
-            <h2>Progression benchmarks</h2>
-            <p>Cumulative score targets: rolls at stage × target per roll. Reference only.</p>
+          <div class="view-heading bench-heading">
+            <div>
+              <h2>Progression benchmarks</h2>
+              <p>Cumulative score targets: rolls at stage × target per roll, for the active profile only.</p>
+            </div>
+            <div class="setup-group">
+              <label class="setup-label" for="benchmark-profile-select">Profile</label>
+              <select id="benchmark-profile-select" class="profile-select" aria-label="Active target profile for benchmarks"></select>
+            </div>
           </div>
           <div class="bench-grid" id="bench-grid"></div>
         </section>
@@ -296,14 +283,14 @@
                 <span class="formula-tag">Lv 88 · Epic</span>
                 <code>(ATK% + HP% + DEF% + EFF% + ER%)×10/9 + SPD×2 + CC%×(5/3) + CD%×(5/4)</code>
               </div>
-              <p class="hint">Level 85 uses the 8-point system; Level 88 uses the 10-point system. Both are Epic only; the target per roll is adjustable in the setup bar.</p>
+              <p class="hint">Level 85 uses the 8-point system; Level 88 uses the 10-point system. Both are Epic only; each target profile carries its own target per roll for both levels, editable in the setup bar.</p>
             </article>
 
             <article class="sheet-panel reference-card">
               <h3>How the numbers are built</h3>
               <ul class="notes-list">
                 <li><strong>Rolls</strong> = base rolls + enhancement ÷ 3. Epic starts with 4 rolls.</li>
-                <li><strong>Benchmark</strong> = rolls × target per roll (6.08 / 8.04 by default; adjustable per profile).</li>
+                <li><strong>Benchmark</strong> = rolls × target per roll from the active target profile (Default: 6.08 / 8.04 per level; each profile keeps its own pair).</li>
                 <li><strong>Max roll value</strong> = 8 points on Lv 85, 10 points on Lv 88 — every non-flat stat.</li>
                 <li><strong>Reachability</strong> = current score + remaining rolls × max roll value ≥ benchmark.</li>
                 <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 6.0857 ≈ 6.08</code>.</li>
@@ -344,6 +331,36 @@
       </main>
 
     </div>
+
+    <dialog id="profile-dialog" class="sync-dialog profile-dialog" aria-labelledby="profile-dialog-title">
+      <form id="profile-form" method="dialog" novalidate>
+        <div class="panel-heading compact">
+          <div>
+            <h2 id="profile-dialog-title">New profile</h2>
+            <p id="profile-dialog-summary">A profile stores one Target / roll for Lv 85 and one for Lv 88.</p>
+          </div>
+        </div>
+        <div id="profile-fields" class="sync-fields profile-fields">
+          <label class="sync-field profile-name-field">
+            <span>Name</span>
+            <input id="profile-name" type="text" autocomplete="off" aria-label="Profile name" />
+          </label>
+          <label class="sync-field">
+            <span>Lv 85 target / roll</span>
+            <input id="profile-target-85" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Lv 85 target per roll" />
+          </label>
+          <label class="sync-field">
+            <span>Lv 88 target / roll</span>
+            <input id="profile-target-88" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Lv 88 target per roll" />
+          </label>
+        </div>
+        <p id="profile-error" class="sync-error" role="alert" hidden></p>
+        <div class="sync-actions">
+          <button id="profile-cancel" class="button" type="button">Cancel</button>
+          <button id="profile-confirm" class="button primary" type="submit">Create profile</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="fribbels-sync-dialog" class="sync-dialog" aria-labelledby="sync-dialog-title">
       <form id="fribbels-sync-form" method="dialog" novalidate>

@@ -56,12 +56,12 @@ A **Good** flat's **base roll** adds 8 points, and each **added roll** into that
 
 **Benchmarks** are cumulative targets, `rolls at stage × target per roll`:
 
-| Profile | Target / roll | Rolls at +0 → +15 | +15 benchmark |
+| Gear level (Default profile) | Target / roll | Rolls at +0 → +15 | +15 benchmark |
 |---|---:|---:|---:|
 | Lv 85 Epic | 6.08 | 4 → 9 | 54.72 |
 | Lv 88 Epic | 8.04 | 4 → 9 | 72.36 |
 
-The **Target / roll** box in the setup bar edits the benchmark target for the currently selected profile. Each profile keeps its own value (defaults: 6.08 for Lv 85 Epic, 8.04 for Lv 88 Epic), and the value is saved with the rest of the app state. It changes benchmarks and reachability comparisons only — scoring weights and the 8/10-point maximum roll are unaffected. An empty or non-positive value falls back to the default.
+**Target profiles** sit on top of the gear levels: the **Profile** selector in the setup bar picks the active profile, and each profile carries its own pair of targets — one Target / roll for Lv 85 and one for Lv 88 (a fresh **Default** profile starts at 6.08 / 8.04). **New**, **Edit**, **Duplicate** and **Delete** manage profiles (the Default profile and the last remaining profile cannot be deleted); profiles are saved with the rest of the app state. The **Target / roll** box edits the active profile's target for the currently selected gear level only. Switching profiles changes benchmarks and reachability comparisons only — scoring weights and the 8/10-point maximum roll are unaffected, and the gear itself (level, enhancement stage, substats and rolls) is never touched, so you can switch profiles mid-enhancement to re-check the same piece against a stricter or softer standard. An empty or non-positive value falls back to that level's default. The **Benchmarks** tab shows the active profile only, and its Profile selector drives the same active profile.
 
 **Reachability** is the stage-by-stage calculation. For each enhancement stage:
 
@@ -72,7 +72,7 @@ best-case score = current score (including flat bonus) + remaining rolls × max 
 
 A maximum roll is worth **8 points on Lv 85** and **10 points on Lv 88** for every non-flat stat. A stage is reachable when the best-case score is at least that stage's benchmark. Results are shown as `Reachable`, `Not reachable`, `Met`, or `Below`; stages already passed are shown as `—`. Reachability is **raw** — the mod gem projection lives in its own tab and is never added here.
 
-The five sheets — **Calculator**, **Mod gem**, **Inventory**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
+The four sheets — **Calculator**, **Mod gem**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
 
 ### Mod gem tab (Lv 85 only)
 
@@ -102,17 +102,9 @@ fine conversion = +8 gear score for an unmarked flat re-marked Fine
 
 All calculations use full precision — scoring weights are exact fractions (`8/5`, `8/7`, `10/9`, `5/3`, `5/4`) — and rounding happens only when numbers are displayed.
 
-### Inventory tab
-
-**Save to inventory** sits in the Calculator setup bar and is enabled only at displayed enhancement `+15`; below that it is disabled. Saving stores a full snapshot: level, enhancement stage, all four slots (base values, added rolls and flat categories), and both profiles' Target / roll values. New entries are named `Gear 1`, `Gear 2`, ... ; the name field in the list is editable and each entry has a delete button. The inventory is saved with the rest of the app state, so it survives restarts.
-
-The list can be sorted by **Saved order**, **Name**, or **Score (high → low)**. Every row shows a compact substat signature in addition to its level/stage/score, so pieces can be identified while scanning without opening them.
-
-Clicking a saved gear opens a read-only detail panel with its level, stage, Target / roll, score, current Bench and occupied-slot count, followed by **compact substat lines** showing each raw base value, its effective total and roll count (e.g. `ATK% 4 → 15 (+2 rolls)`), and flats with their category and roll count (`Flat HP (Fine) base roll + 1 roll`). After that comes **every possible Greater mod conversion for that gear** — the same Stage / Rolls / Bench / Best case / Result tables as the Mod gem tab, computed from the saved snapshot and independent of the current mode toggle. **Load into calculator** copies that snapshot back into the Calculator and opens the Mod gem tab for further editing; it does not delete the inventory entry.
-
 ### Sync to Fribbels
 
-**Sync to Fribbels** sits beside Save to inventory in the Calculator setup bar and is enabled only at displayed enhancement `+15` with exactly four substats (Fribbels discards +15 gear with fewer). Clicking it opens a small dialog asking for the gear slot, set, and main stat — the Calculator itself ignores those, Fribbels needs them — plus, for each flat substat on the gear, its total in-game value (prefilled with a suggested value you can accept or overwrite; the Calculator ignores flat numeric values, Fribbels' optimizer does not).
+**Sync to Fribbels** sits in the Calculator setup bar and is enabled only at displayed enhancement `+15` with exactly four substats (Fribbels discards +15 gear with fewer). Clicking it opens a small dialog asking for the gear slot, set, and main stat — the Calculator itself ignores those, Fribbels needs them — plus, for each flat substat on the gear, its total in-game value (prefilled with a suggested value you can accept or overwrite; the Calculator ignores flat numeric values, Fribbels' optimizer does not).
 
 Confirming writes the gear into `fribbels_data.json` next to the app (the project directory when run from source, next to `E7GearSheet.exe` when built): heroes and existing gear are kept untouched, the synced gear is added unequipped, and re-syncing replaces the gear from your previous sync (unless that gear is equipped on a hero in the file, in which case it is kept and the new gear is added alongside). The write is atomic — the new contents go to a temp file, are re-parsed for validation, the previous file is backed up to `fribbels_data.json.bak`, and only then replaced — so a failure cannot corrupt the file Fribbels loads. Afterwards, open Fribbels and use **Load file** on `fribbels_data.json`.
 

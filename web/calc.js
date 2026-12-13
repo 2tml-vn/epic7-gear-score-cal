@@ -215,6 +215,86 @@
     return Number.isFinite(n) && n > 0 ? n : profile.perRoll;
   }
 
+  // ---------- Target profiles ----------
+  // A target profile is a user-named pair of Target/roll values, one per gear
+  // profile (epic85 / epic88). The app keeps exactly one active; every bench
+  // and reachability number reads the active profile's value for the gear's
+  // level. This is layered on top of PROFILES (the Lv85/Lv88 gear definitions
+  // above), whose perRoll values are only the defaults a pair falls back to.
+  const DEFAULT_TARGET_PROFILE_ID = "default";
+
+  function targetProfilePerRoll(perRoll) {
+    const out = {};
+    Object.values(PROFILES).forEach(function (gearProfile) {
+      out[gearProfile.key] = resolvePerRoll(
+        gearProfile,
+        perRoll && typeof perRoll === "object" ? perRoll[gearProfile.key] : undefined
+      );
+    });
+    return out;
+  }
+
+  // The Default profile carries any legacy {epic85, epic88} targets, or the
+  // gear-profile defaults when there is no usable legacy value.
+  function defaultTargetProfiles(legacyPerRoll) {
+    return [
+      {
+        id: DEFAULT_TARGET_PROFILE_ID,
+        name: "Default",
+        perRoll: targetProfilePerRoll(legacyPerRoll),
+      },
+    ];
+  }
+
+  // Normalize a saved profile list: unique ids and names, positive targets
+  // (invalid ones fall back to the gear defaults), at least one profile.
+  // An empty/invalid list migrates to a Default profile from legacy targets.
+  function normalizeTargetProfiles(raw, legacyPerRoll) {
+    if (!Array.isArray(raw)) return defaultTargetProfiles(legacyPerRoll);
+    const usedIds = Object.create(null);
+    const usedNames = Object.create(null);
+    const out = [];
+    raw.forEach(function (entry, index) {
+      if (!entry || typeof entry !== "object") return;
+      let id = typeof entry.id === "string" && entry.id.trim() ? entry.id.trim() : "";
+      if (!id || usedIds[id]) {
+        id = "profile-" + (index + 1);
+        let suffix = 1;
+        while (usedIds[id]) {
+          suffix += 1;
+          id = "profile-" + (index + 1) + "-" + suffix;
+        }
+      }
+      usedIds[id] = true;
+      const trimmed = typeof entry.name === "string" ? entry.name.trim() : "";
+      let name = trimmed || "Profile " + (index + 1);
+      if (usedNames[name.toLowerCase()]) {
+        let n = 2;
+        while (usedNames[(name + " (" + n + ")").toLowerCase()]) n += 1;
+        name = name + " (" + n + ")";
+      }
+      usedNames[name.toLowerCase()] = true;
+      out.push({ id: id, name: name, perRoll: targetProfilePerRoll(entry.perRoll) });
+    });
+    return out.length ? out : defaultTargetProfiles(legacyPerRoll);
+  }
+
+  function getTargetProfile(profiles, activeId) {
+    const list = Array.isArray(profiles) ? profiles : [];
+    const found = list.find(function (profile) {
+      return profile && profile.id === activeId;
+    });
+    return found || list.find(function (profile) { return profile && profile.id === DEFAULT_TARGET_PROFILE_ID; }) || list[0] || null;
+  }
+
+  // The Default profile and the last remaining profile cannot be deleted.
+  function canDeleteTargetProfile(profiles, id) {
+    const list = Array.isArray(profiles) ? profiles : [];
+    if (!list.some(function (profile) { return profile && profile.id === id; })) return false;
+    if (id === DEFAULT_TARGET_PROFILE_ID) return false;
+    return list.length > 1;
+  }
+
   function normalizeFlatCount(flatCount) {
     const n = Math.floor(Number(flatCount));
     if (!Number.isFinite(n)) return 0;
@@ -1099,7 +1179,7 @@
     return id;
   }
 
-  // snapshot: {level, stage, slots} as stored in the app state / inventory.
+  // snapshot: {level, stage, slots} as stored in the app state.
   // meta: {gear, set, mainType}. options: {flatValues, items, template, id,
   // mainValue}. Throws Error with a user-facing message on invalid input.
   function toFribbelsItem(snapshot, meta, options) {
@@ -1303,6 +1383,11 @@
     buildBenchmarkTable: buildBenchmarkTable,
     buildReachability: buildReachability,
     resolvePerRoll: resolvePerRoll,
+    DEFAULT_TARGET_PROFILE_ID: DEFAULT_TARGET_PROFILE_ID,
+    defaultTargetProfiles: defaultTargetProfiles,
+    normalizeTargetProfiles: normalizeTargetProfiles,
+    getTargetProfile: getTargetProfile,
+    canDeleteTargetProfile: canDeleteTargetProfile,
     round2: round2,
     fmt: fmt,
     weightLabel: weightLabel,
