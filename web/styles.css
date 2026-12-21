@@ -553,6 +553,85 @@ html[data-theme="light"] .icon-sun {
   grid-column: 1 / -1;
 }
 
+/* ---------- Useful substat model ---------- */
+
+.useful-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.useful-empty {
+  padding: 16px;
+}
+
+.useful-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.useful-summary strong {
+  color: var(--text);
+}
+
+.useful-stat-field {
+  grid-column: 1 / -1;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 10px 10px;
+  margin: 0;
+}
+
+.useful-stat-field legend {
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.unit-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+.unit-stat-grid label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.useful-modgem-panel {
+  margin-top: 14px;
+}
+
+.useful-modgem-conversions {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+tr.is-useful {
+  background: var(--accent-soft, rgba(80, 160, 255, 0.12));
+}
+
+.useful-yes {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.muted-total {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .button.danger {
   height: 28px;
   border-color: var(--bad);

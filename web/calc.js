@@ -431,6 +431,193 @@
     return list.length > 1;
   }
 
+  // ---------- Useful-substat units ----------
+  // A unit is a user-named hero/build with a set of useful substats. Useful
+  // entries are "kind:key" ids ("pct:atk", "pct:spd", "flat:atk", ...), so a
+  // percentage stat and its flat variant stay distinct. Units carry no target
+  // of their own: benchmarks keep using the active Target profile unchanged,
+  // and this model only changes which substats' points count. The list may
+  // be empty and the active unit null (feature off, raw scoring untouched).
+  function isValidUsefulStatId(id) {
+    if (typeof id !== "string") return false;
+    const sep = id.indexOf(":");
+    if (sep <= 0) return false;
+    const kind = id.slice(0, sep);
+    const key = id.slice(sep + 1);
+    if (kind === "pct") return STATS.some(function (s) { return s.key === key; });
+    if (kind === "flat") return FLAT_STAT_KEYS.indexOf(key) !== -1;
+    return false;
+  }
+
+  function normalizeUsefulStats(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    raw.forEach(function (id) {
+      if (isValidUsefulStatId(id) && out.indexOf(id) === -1) out.push(id);
+    });
+    return out;
+  }
+
+  function normalizeUnits(raw) {
+    if (!Array.isArray(raw)) return [];
+    const usedIds = Object.create(null);
+    const usedNames = Object.create(null);
+    const out = [];
+    raw.forEach(function (entry, index) {
+      if (!entry || typeof entry !== "object") return;
+      let id = typeof entry.id === "string" && entry.id.trim() ? entry.id.trim() : "";
+      if (!id || usedIds[id]) {
+        id = "unit-" + (index + 1);
+        let suffix = 1;
+        while (usedIds[id]) { id = "unit-" + (index + 1) + "-" + suffix; suffix += 1; }
+      }
+      usedIds[id] = true;
+      let name = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : "";
+      if (!name) name = "Unit " + (index + 1);
+      if (usedNames[name.toLowerCase()]) {
+        let n = 2;
+        while (usedNames[(name + " (" + n + ")").toLowerCase()]) n += 1;
+        name = name + " (" + n + ")";
+      }
+      usedNames[name.toLowerCase()] = true;
+      out.push({ id: id, name: name, usefulStats: normalizeUsefulStats(entry.usefulStats) });
+    });
+    return out;
+  }
+
+  function getUnit(units, id) {
+    if (!Array.isArray(units)) return null;
+    return units.find(function (u) { return u && u.id === id; }) || null;
+  }
+
+  function isUsefulStat(usefulStats, kind, key) {
+    return Array.isArray(usefulStats) && usefulStats.indexOf(kind + ":" + key) !== -1;
+  }
+
+  // Points a flat contributes under the existing Good/Fine rules (Lv 85 only).
+  function usefulFlatPoints(profile, key, flats, flatRolls, usefulStats) {
+    if (!profile || profile.level !== 85) return 0;
+    if (!isUsefulStat(usefulStats, "flat", key)) return 0;
+    const category = flatCategory(flats && flats[key]);
+    if (category === "good") return (1 + flatRollCount(flatRolls, key)) * profile.maxRollPoints;
+    if (category === "fine") return profile.maxRollPoints;
+    return 0;
+  }
+
+  // Useful-only score for a gear: weighted points of useful %/SPD lines plus
+  // counted points of useful flats. Raw computeScore is untouched.
+  function computeUsefulScore(profile, stats, plusThree, flats, flatRolls, usefulStats) {
+    const score = computeScore(profile, effectiveStats(stats, plusThree));
+    const useful = normalizeUsefulStats(usefulStats);
+    let total = 0;
+    const rows = score.rows.map(function (row) {
+      const usefulPoints = isUsefulStat(useful, "pct", row.key) ? row.points : 0;
+      total += usefulPoints;
+      return Object.assign({}, row, { useful: usefulPoints > 0 || isUsefulStat(useful, "pct", row.key), usefulPoints: usefulPoints });
+    });
+    FLAT_STAT_KEYS.forEach(function (key) {
+      total += usefulFlatPoints(profile, key, flats, flatRolls, useful);
+    });
+    return { total: total, rows: rows };
+  }
+
+  function usefulLineCount(slots, usefulStats) {
+    if (!Array.isArray(slots)) return 0;
+    return slots.filter(function (slot) {
+      return slot && slot.kind && isUsefulStat(usefulStats, slot.kind, slot.key);
+    }).length;
+  }
+
+  // Rolls that actually count toward useful points: base + added rolls on
+  // useful % lines; on useful flats, Good counts added rolls, Fine counts
+  // only its base roll, unmarked counts nothing (Lv 85 only).
+  function countedUsefulRolls(profile, slots, usefulStats) {
+    if (!Array.isArray(slots)) return 0;
+    return slots.reduce(function (sum, slot) {
+      if (!slot || !slot.kind || !isUsefulStat(usefulStats, slot.kind, slot.key)) return sum;
+      const added = Array.isArray(slot.rolls) ? slot.rolls.length : 0;
+      if (slot.kind === "pct") return sum + 1 + added;
+      if (!profile || profile.level !== 85) return sum;
+      const category = normalizeFlatCategory(slot.category, slot.good);
+      if (category === "good") return sum + 1 + added;
+      if (category === "fine") return sum + 1;
+      return sum;
+    }, 0);
+  }
+
+  // True when a future enhancement roll could still add useful points.
+  function canGainUseful(profile, slots, usefulStats) {
+    if (!Array.isArray(slots)) return false;
+    return slots.some(function (slot) {
+      if (!slot || !slot.kind || !isUsefulStat(usefulStats, slot.kind, slot.key)) return false;
+      if (slot.kind === "pct") return true;
+      return Boolean(profile) && profile.level === 85 &&
+        normalizeFlatCategory(slot.category, slot.good) === "good";
+    });
+  }
+
+  function expectedUsefulRolls(usefulLines, occupiedLines, stage) {
+    if (!(occupiedLines > 0) || !(usefulLines > 0)) return 0;
+    return usefulLines + (Number(stage) / 3) * (usefulLines / occupiedLines);
+  }
+
+  function meanGsPerRoll(profile, statKey) {
+    const stat = STATS.find(function (s) { return s.key === statKey; });
+    if (!stat || !profile || !ROLL_RANGES[profile.key]) return 0;
+    const range = ROLL_RANGES[profile.key][stat.kind];
+    if (!range) return 0;
+    // SPD uses the standard 2-4 range for averages (rare 5 excluded).
+    const hi = stat.kind === "spd" && profile.key === "epic85" ? 4 : range.max;
+    return ((range.min + hi) / 2) * profile.weights[stat.key];
+  }
+
+  // Expected useful GS at a stage for this gear's useful lines, assuming
+  // average roll values and enhancement rolls spread uniformly over the
+  // occupied substats (at +15 with 4 lines: 2.25 expected rolls per line).
+  function expectedUsefulGs(profile, slots, usefulStats, stage) {
+    if (!profile || !Array.isArray(slots)) return 0;
+    const occupied = slots.filter(function (s) { return s && s.kind; });
+    if (!occupied.length) return 0;
+    const perLineRolls = 1 + (Number(stage) / 3) / occupied.length;
+    return occupied.reduce(function (sum, slot) {
+      if (!isUsefulStat(usefulStats, slot.kind, slot.key)) return sum;
+      if (slot.kind === "pct") return sum + perLineRolls * meanGsPerRoll(profile, slot.key);
+      if (profile.level !== 85) return sum;
+      const category = normalizeFlatCategory(slot.category, slot.good);
+      if (category === "good") return sum + perLineRolls * profile.maxRollPoints;
+      if (category === "fine") return sum + profile.maxRollPoints;
+      return sum;
+    }, 0);
+  }
+
+  // Useful reachability: the Bench is deliberately unchanged (rolls x
+  // Target/roll); only the score and best case are useful-only. Best case
+  // assumes every remaining roll lands on a useful line at max value, and
+  // only when such a line can still gain (see canGainUseful).
+  function buildUsefulReachability(profile, currentStage, usefulScore, perRoll, options) {
+    const opts = options || {};
+    const target = resolvePerRoll(profile, perRoll);
+    const currentRolls = rollsAt(profile, currentStage);
+    const maxRollPoints = profile.maxRollPoints;
+    return STAGES.map(function (stage) {
+      const rolls = rollsAt(profile, stage);
+      const benchmark = benchmarkForRolls(perRoll, rolls, target);
+      const remaining = Math.max(0, rolls - currentRolls);
+      if (stage < currentStage) {
+        return { stage: stage, rolls: rolls, benchmark: benchmark, bestCase: null, remaining: 0, state: "past", reachable: null };
+      }
+      if (!opts.hasGear) {
+        return { stage: stage, rolls: rolls, benchmark: benchmark, bestCase: null, remaining: remaining, state: "empty", reachable: null };
+      }
+      const bestCase = usefulScore + (opts.canGainUseful ? remaining * maxRollPoints : 0);
+      const reachable = bestCase + 1e-9 >= benchmark;
+      const state = stage === currentStage
+        ? (reachable ? "met" : "below")
+        : (reachable ? "reachable" : "unreachable");
+      return { stage: stage, rolls: rolls, benchmark: benchmark, bestCase: bestCase, remaining: remaining, state: state, reachable: reachable };
+    });
+  }
+
   function normalizeFlatCount(flatCount) {
     const n = Math.floor(Number(flatCount));
     if (!Number.isFinite(n)) return 0;
@@ -988,6 +1175,211 @@
     return out;
   }
 
+  // Useful-scored counterpart of modConversions: the same five categories and
+  // eligibility rules, but each conversion is chosen to maximise the change
+  // in useful points (useful after - useful before on the affected lines),
+  // which can differ from the raw-score best. Mode is honoured here: "same"
+  // allows only same-stat conversions (reroll and flat->Fine), "any" allows
+  // all categories, "off" allows none. Each result carries the projected
+  // useful score and whether remaining rolls could still gain useful points
+  // after that conversion.
+  function usefulModConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats) {
+    if (!profile || profile.level !== 85 || !mode || mode === "off") return [];
+    const useful = normalizeUsefulStats(usefulStats);
+    const values = stats || {};
+    const flatValues = flats || {};
+    const flatAdded = flatRolls || {};
+    const flatPoints = profile.maxRollPoints;
+    const currentUseful = computeUsefulScore(profile, values, plusThree, flatValues, flatAdded, useful).total;
+
+    const pctSources = STATS.filter(function (stat) {
+      const rolls = Array.isArray((plusThree || {})[stat.key]) ? plusThree[stat.key] : [];
+      return parseValue(values[stat.key]) > 0 && !rolls.length;
+    }).map(function (stat) {
+      const base = parseValue(values[stat.key]);
+      const points = base * profile.weights[stat.key];
+      return {
+        key: stat.key, kind: stat.kind, label: stat.label + stat.suffix, base: base, points: points,
+        usefulPoints: isUsefulStat(useful, "pct", stat.key) ? points : 0,
+      };
+    });
+    const countedFlat = function (category) { return category === "good" || category === "fine" ? flatPoints : 0; };
+    const flatSources = FLAT_STAT_KEYS.filter(function (key) {
+      const flat = flatValues[key];
+      const rolls = Number(flatAdded[key]);
+      return Boolean(flat && flat.present) && !(Number.isFinite(rolls) && rolls > 0);
+    }).map(function (key) {
+      const category = flatCategory(flatValues[key]);
+      return {
+        key: key, label: FLAT_LABELS[key], category: category,
+        points: countedFlat(category),
+        usefulPoints: isUsefulStat(useful, "flat", key) ? countedFlat(category) : 0,
+      };
+    });
+    const emptyStats = STATS.filter(function (stat) {
+      return Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0;
+    }).map(function (stat) {
+      const points = GREATER_MOD_MAX[stat.kind] * profile.weights[stat.key];
+      return {
+        key: stat.key, kind: stat.kind, label: stat.label + stat.suffix, points: points,
+        usefulPoints: isUsefulStat(useful, "pct", stat.key) ? points : 0,
+      };
+    });
+    const absentFlats = FLAT_STAT_KEYS.filter(function (key) {
+      return !(flatValues[key] && flatValues[key].present);
+    });
+    const unmarkedFlats = flatSources.filter(function (s) { return s.category === "none"; });
+    const unmarkedAnyRolls = FLAT_STAT_KEYS.filter(function (key) {
+      const flat = flatValues[key];
+      return Boolean(flat && flat.present) && flatCategory(flat) === "none";
+    });
+
+    const existingCount =
+      STATS.filter(function (stat) { return parseValue(values[stat.key]) > 0; }).length +
+      FLAT_STAT_KEYS.filter(function (key) { return Boolean(flatValues[key] && flatValues[key].present); }).length;
+    if (Number(remainingRolls) > 0 && existingCount < 2) return [];
+
+    function slotsFrom(statsObj, flatsObj) {
+      const slots = [];
+      STATS.forEach(function (stat) {
+        if (parseValue(statsObj[stat.key]) > 0) slots.push({ kind: "pct", key: stat.key, rolls: [] });
+      });
+      FLAT_STAT_KEYS.forEach(function (key) {
+        const flat = flatsObj[key];
+        if (flat && flat.present) slots.push({ kind: "flat", key: key, rolls: [], category: flatCategory(flat) });
+      });
+      return slots;
+    }
+
+    function finish(conv, mutate) {
+      const modStats = Object.assign({}, values);
+      const modFlats = {};
+      FLAT_STAT_KEYS.forEach(function (key) { modFlats[key] = Object.assign({}, flatValues[key] || {}); });
+      mutate(modStats, modFlats);
+      conv.canGainAfter = canGainUseful(profile, slotsFrom(modStats, modFlats), useful);
+      conv.projectedUsefulScore = currentUseful + conv.usefulDelta;
+      return conv;
+    }
+
+    const isAny = mode === "any";
+    const out = [];
+
+    // Flat -> % (Any only): best useful delta over source x empty target.
+    if (isAny && flatSources.length && emptyStats.length) {
+      let best = null;
+      flatSources.forEach(function (source) {
+        emptyStats.forEach(function (target) {
+          const usefulDelta = target.usefulPoints - source.usefulPoints;
+          const rawDelta = target.points - source.points;
+          if (!best || usefulDelta > best.usefulDelta + 1e-9 ||
+              (Math.abs(usefulDelta - best.usefulDelta) <= 1e-9 && rawDelta > best.rawDelta + 1e-9)) {
+            best = { source: source, target: target, usefulDelta: usefulDelta, rawDelta: rawDelta };
+          }
+        });
+      });
+      out.push(finish({
+        key: "flatToPct", label: "Flat stat \u2192 %",
+        sourceLabel: best.source.label, targetLabel: best.target.label,
+        usefulDelta: best.usefulDelta,
+        detail: "Useful " + (best.usefulDelta >= 0 ? "+" : "") + fmt(best.usefulDelta) + " pts (" + best.source.label + " \u2192 " + best.target.label + ")",
+      }, function (modStats, modFlats) {
+        modFlats[best.source.key].present = false;
+        modStats[best.target.key] = "1";
+      }));
+    }
+
+    // % -> Fine flat (Any only): a useful absent flat is preferred as the
+    // target; the source losing the fewest useful points wins.
+    if (isAny && pctSources.length && absentFlats.length) {
+      const targetFlat = absentFlats.find(function (key) { return isUsefulStat(useful, "flat", key); }) || absentFlats[0];
+      let bestSource = pctSources[0];
+      pctSources.forEach(function (source) {
+        if (source.usefulPoints < bestSource.usefulPoints - 1e-9 ||
+            (Math.abs(source.usefulPoints - bestSource.usefulPoints) <= 1e-9 && source.points < bestSource.points - 1e-9)) {
+          bestSource = source;
+        }
+      });
+      const usefulDelta = (isUsefulStat(useful, "flat", targetFlat) ? flatPoints : 0) - bestSource.usefulPoints;
+      out.push(finish({
+        key: "pctToFlat", label: "% \u2192 Fine flat stat",
+        sourceLabel: bestSource.label, targetLabel: FLAT_LABELS[targetFlat] + " (Fine)",
+        usefulDelta: usefulDelta,
+        detail: "Useful " + (usefulDelta >= 0 ? "+" : "") + fmt(usefulDelta) + " pts (" + bestSource.label + " \u2192 " + FLAT_LABELS[targetFlat] + " Fine)",
+      }, function (modStats, modFlats) {
+        delete modStats[bestSource.key];
+        modFlats[targetFlat] = { present: true, category: "fine" };
+      }));
+    }
+
+    // % -> % (same-stat reroll in Same mode; any empty target in Any mode).
+    let bestSameType = null;
+    if (pctSources.length) {
+      pctSources.forEach(function (source) {
+        const selfTarget = {
+          key: source.key,
+          label: source.label,
+          points: Math.max(source.base, GREATER_MOD_MAX[source.kind]) * profile.weights[source.key],
+        };
+        selfTarget.usefulPoints = isUsefulStat(useful, "pct", source.key) ? selfTarget.points : 0;
+        const candidates = [selfTarget].concat(
+          isAny ? emptyStats.filter(function (t) { return t.key !== source.key; }) : []
+        );
+        candidates.forEach(function (target) {
+          const usefulDelta = target.usefulPoints - source.usefulPoints;
+          const rawDelta = target.points - source.points;
+          if (!bestSameType || usefulDelta > bestSameType.usefulDelta + 1e-9 ||
+              (Math.abs(usefulDelta - bestSameType.usefulDelta) <= 1e-9 && rawDelta > bestSameType.rawDelta + 1e-9)) {
+            bestSameType = {
+              source: source, target: target, usefulDelta: usefulDelta, rawDelta: rawDelta,
+              sameKey: target.key === source.key,
+            };
+          }
+        });
+      });
+      if (bestSameType && bestSameType.usefulDelta > 1e-9) {
+        const b = bestSameType;
+        out.push(finish({
+          key: "sameType", label: "% \u2192 %",
+          sourceLabel: b.source.label, targetLabel: b.target.label,
+          usefulDelta: b.usefulDelta,
+          detail: "Useful +" + fmt(b.usefulDelta) + " pts (" + b.source.label + " \u2192 " + b.target.label + ")",
+        }, function (modStats) {
+          if (!b.sameKey) { delete modStats[b.source.key]; modStats[b.target.key] = "1"; }
+        }));
+
+        // % -> % plus marking an unmarked flat Fine (Any only).
+        if (isAny && unmarkedAnyRolls.length) {
+          const flatKey = unmarkedAnyRolls.find(function (key) { return isUsefulStat(useful, "flat", key); }) || unmarkedAnyRolls[0];
+          const comboDelta = b.usefulDelta + (isUsefulStat(useful, "flat", flatKey) ? flatPoints : 0);
+          out.push(finish({
+            key: "pctToPctFineFlat", label: "% \u2192 % + Flat \u2192 Fine flat stat",
+            sourceLabel: b.source.label, targetLabel: b.target.label,
+            usefulDelta: comboDelta,
+            detail: "Useful +" + fmt(comboDelta) + " pts (" + b.source.label + " \u2192 " + b.target.label + "; " + FLAT_LABELS[flatKey] + " marked Fine)",
+          }, function (modStats, modFlats) {
+            if (!b.sameKey) { delete modStats[b.source.key]; modStats[b.target.key] = "1"; }
+            modFlats[flatKey] = Object.assign({}, modFlats[flatKey], { present: true, category: "fine" });
+          }));
+        }
+      }
+    }
+
+    // Flat -> Fine flat (both modes): prefer a useful flat as the source.
+    if (unmarkedFlats.length) {
+      const source = unmarkedFlats.find(function (s) { return isUsefulStat(useful, "flat", s.key); }) || unmarkedFlats[0];
+      const usefulDelta = isUsefulStat(useful, "flat", source.key) ? flatPoints : 0;
+      out.push(finish({
+        key: "flatToFine", label: "Flat stat \u2192 Fine flat stat",
+        sourceLabel: source.label, targetLabel: source.label + " (Fine)",
+        usefulDelta: usefulDelta,
+        detail: "Useful " + (usefulDelta >= 0 ? "+" : "") + fmt(usefulDelta) + " pts (" + source.label + " marked Fine)",
+      }, function (modStats, modFlats) {
+        modFlats[source.key] = Object.assign({}, modFlats[source.key], { present: true, category: "fine" });
+      }));
+    }
+    return out;
+  }
+
   // Reachability projects the score (including any flat score bonus) and the
   // remaining rolls against a raw benchmark. Optional deltas let the Mod gem
   // tab show a conversion's score effect without changing the Calculator table.
@@ -1507,6 +1899,7 @@
     substatOverflow: substatOverflow,
     bestGreaterModGain: bestGreaterModGain,
     modConversions: modConversions,
+    usefulModConversions: usefulModConversions,
     getProfile: getProfile,
     rollsAt: rollsAt,
     totalRolls: totalRolls,
@@ -1531,6 +1924,17 @@
     normalizeTargetProfiles: normalizeTargetProfiles,
     getTargetProfile: getTargetProfile,
     canDeleteTargetProfile: canDeleteTargetProfile,
+    normalizeUsefulStats: normalizeUsefulStats,
+    normalizeUnits: normalizeUnits,
+    getUnit: getUnit,
+    isUsefulStat: isUsefulStat,
+    computeUsefulScore: computeUsefulScore,
+    usefulLineCount: usefulLineCount,
+    countedUsefulRolls: countedUsefulRolls,
+    canGainUseful: canGainUseful,
+    expectedUsefulRolls: expectedUsefulRolls,
+    expectedUsefulGs: expectedUsefulGs,
+    buildUsefulReachability: buildUsefulReachability,
     round2: round2,
     fmt: fmt,
     weightLabel: weightLabel,

@@ -34,6 +34,7 @@
 
       <nav class="sheet-tabs" role="tablist" aria-label="Sheets">
         <button class="sheet-tab is-active" type="button" data-view="calculator" role="tab" aria-selected="true">Calculator</button>
+        <button class="sheet-tab" type="button" data-view="useful" role="tab" aria-selected="false">Useful</button>
         <button class="sheet-tab" type="button" data-view="modgem" role="tab" aria-selected="false">Mod gem</button>
         <button class="sheet-tab" type="button" data-view="benchmarks" role="tab" aria-selected="false">Benchmarks</button>
         <button class="sheet-tab" type="button" data-view="reference" role="tab" aria-selected="false">Reference</button>
@@ -166,6 +167,99 @@
                 </div>
                 <p class="hint" id="reach-note">Best-case = current score + max points for each remaining roll.</p>
               </section>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-useful" class="sheet-view" aria-label="Useful substats" hidden>
+          <div class="view-heading">
+            <h2>Useful substats</h2>
+            <p>Evaluate this gear for one unit: only substats marked useful for that unit count. The Bench is unchanged (rolls × Target / roll).</p>
+          </div>
+          <div class="setup-bar sheet-panel">
+            <div class="setup-group">
+              <label class="setup-label" for="unit-select">Unit</label>
+              <div class="profile-controls">
+                <select id="unit-select" class="profile-select" aria-label="Active unit"></select>
+                <button id="unit-new" class="button profile-action" type="button" title="Create a new unit">New</button>
+                <button id="unit-edit" class="button profile-action" type="button" title="Rename the active unit and change its useful substats">Edit</button>
+                <button id="unit-duplicate" class="button profile-action" type="button" title="Duplicate the active unit">Duplicate</button>
+                <button id="unit-delete" class="button profile-action" type="button" title="Delete the active unit">Delete</button>
+              </div>
+            </div>
+            <span id="unit-chip" class="profile-chip" hidden></span>
+          </div>
+          <div id="unit-empty" class="sheet-panel useful-empty" hidden>
+            <p>No unit yet. Create one with <strong>New</strong>, name it after a hero or build, and pick which substats are useful for it. Useful GS is then calculated live from the gear on the Calculator tab.</p>
+          </div>
+          <div id="unit-body" hidden>
+            <div class="useful-layout">
+              <div class="sheet-panel stat-panel">
+                <div class="sheet-frame">
+                  <table class="stat-grid" id="useful-grid">
+                    <colgroup>
+                      <col class="col-slot" />
+                      <col class="col-stat" />
+                      <col class="col-value" />
+                      <col class="col-points" />
+                      <col class="col-points" />
+                    </colgroup>
+                    <thead>
+                      <tr class="field-row">
+                        <th scope="col">Slot</th>
+                        <th scope="col">Substat</th>
+                        <th scope="col">Useful?</th>
+                        <th scope="col">Useful pts</th>
+                        <th scope="col">Raw pts</th>
+                      </tr>
+                    </thead>
+                    <tbody id="useful-rows"></tbody>
+                    <tfoot>
+                      <tr>
+                        <td colspan="3" class="total-label">USEFUL GEAR SCORE</td>
+                        <td class="total-value"><span id="useful-total">0.00</span></td>
+                        <td class="total-value muted-total"><span id="useful-raw-total">0.00</span></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                <div id="unit-summary" class="useful-summary" aria-live="polite"></div>
+                <p class="hint">Useful points count only substats in this unit's useful set. Flats follow the existing Lv 85 Good/Fine rules (Good: base roll + added rolls × 8; Fine: base roll only × 8) and only when the flat itself is marked useful. Raw scores, benchmarks and reachability on the other tabs are unchanged.</p>
+              </div>
+              <div class="side-column">
+                <section class="reach-panel sheet-panel">
+                  <div class="panel-heading compact">
+                    <h2>Useful benchmark reachability</h2>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="reach-table" id="useful-reach-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Stage</th>
+                          <th scope="col">Rolls</th>
+                          <th scope="col">Bench</th>
+                          <th scope="col">Best case</th>
+                          <th scope="col">Result</th>
+                        </tr>
+                      </thead>
+                      <tbody id="useful-reach-rows"></tbody>
+                    </table>
+                  </div>
+                  <p class="hint" id="useful-reach-note">Best-case assumes every remaining roll lands on a useful substat at maximum value.</p>
+                </section>
+              </div>
+            </div>
+            <div class="sheet-panel conversion-panel useful-modgem-panel">
+              <div class="mod-gem-bar">
+                <span class="setup-label">Mod gem (useful)</span>
+                <div class="segmented mod-gem-control" id="useful-modgem-control" role="group" aria-label="Substat mod gem mode for useful projections">
+                  <button type="button" data-mod-gem="off" aria-pressed="false">Off</button>
+                  <button type="button" data-mod-gem="same" aria-pressed="false">Same stat</button>
+                  <button type="button" data-mod-gem="any" class="is-active" aria-pressed="true">Any stat</button>
+                </div>
+              </div>
+              <p class="hint">One Greater gem per gear, scored by useful points. Each conversion category below picks the source/target with the best useful delta for this unit; the Bench stays unchanged. This selector shares the Mod gem tab's setting.</p>
+              <div id="useful-modgem-conversions" class="useful-modgem-conversions"></div>
             </div>
           </div>
         </section>
@@ -306,6 +400,17 @@
             </article>
 
             <article class="sheet-panel reference-card">
+              <h3>Useful substat model</h3>
+              <ul class="notes-list">
+                <li>A <strong>unit</strong> is a named hero/build with a set of useful substats (the 8 scoring stats, plus flat ATK/HP/DEF). Units are managed on the <strong>Useful</strong> tab and are independent of Target profiles; the active Target profile still supplies Target / roll.</li>
+                <li><strong>Useful GS</strong> counts points only from useful substats. The <strong>Bench is unchanged</strong> (<code>rolls × Target / roll</code>); useful best case assumes every remaining roll lands on a useful substat at maximum value, and cannot gain at all when no useful line is present (or only a Fine flat is useful).</li>
+                <li>Expected useful GS at +15 spreads the 5 enhancement rolls uniformly over the gear's occupied substats — with 4 substats that is 2.25 expected rolls per useful line, so enhancement rolls that miss useful lines add nothing to Useful GS.</li>
+                <li>Useful flats follow the existing Lv 85 Good/Fine rules and must themselves be marked useful; Lv 88 flats never count. Raw scoring on the Calculator tab is unaffected.</li>
+                <li>The Greater mod gem (Lv 85 only) is also projected per conversion category on the Useful tab, scored by useful delta — the change in useful points of the affected lines — with the Bench unchanged. Its Off/Same/Any selector shares the Mod gem tab's setting.</li>
+              </ul>
+            </article>
+
+            <article class="sheet-panel reference-card">
               <h3>Substat modification gem</h3>
               <div class="table-wrap">
                 <table class="ref-table">
@@ -334,6 +439,44 @@
       </main>
 
     </div>
+
+    <dialog id="unit-dialog" class="sync-dialog profile-dialog" aria-labelledby="unit-dialog-title">
+      <form id="unit-form" method="dialog" novalidate>
+        <div class="panel-heading compact">
+          <div>
+            <h2 id="unit-dialog-title">New unit</h2>
+            <p id="unit-dialog-summary">Pick the substats that are useful for this unit.</p>
+          </div>
+        </div>
+        <div id="unit-fields" class="sync-fields profile-fields">
+          <label class="sync-field profile-name-field">
+            <span>Name (hero / build)</span>
+            <input id="unit-name" type="text" autocomplete="off" aria-label="Unit name" />
+          </label>
+          <fieldset class="unit-stat-field">
+            <legend>Useful substats</legend>
+            <div class="unit-stat-grid">
+              <label><input type="checkbox" data-useful-stat="pct:atk" /> ATK%</label>
+              <label><input type="checkbox" data-useful-stat="pct:hp" /> HP%</label>
+              <label><input type="checkbox" data-useful-stat="pct:def" /> DEF%</label>
+              <label><input type="checkbox" data-useful-stat="pct:eff" /> Effectiveness%</label>
+              <label><input type="checkbox" data-useful-stat="pct:er" /> Effect Resist%</label>
+              <label><input type="checkbox" data-useful-stat="pct:spd" /> SPD</label>
+              <label><input type="checkbox" data-useful-stat="pct:cc" /> Crit Chance%</label>
+              <label><input type="checkbox" data-useful-stat="pct:cd" /> Crit Damage%</label>
+              <label><input type="checkbox" data-useful-stat="flat:atk" /> Flat ATK</label>
+              <label><input type="checkbox" data-useful-stat="flat:hp" /> Flat HP</label>
+              <label><input type="checkbox" data-useful-stat="flat:def" /> Flat DEF</label>
+            </div>
+          </fieldset>
+        </div>
+        <p id="unit-error" class="sync-error" role="alert" hidden></p>
+        <div class="sync-actions">
+          <button id="unit-cancel" class="button" type="button">Cancel</button>
+          <button id="unit-confirm" class="button primary" type="submit">Create unit</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="profile-dialog" class="sync-dialog profile-dialog" aria-labelledby="profile-dialog-title">
       <form id="profile-form" method="dialog" novalidate>

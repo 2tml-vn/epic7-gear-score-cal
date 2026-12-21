@@ -38,6 +38,17 @@
     normalizeTargetProfiles,
     getTargetProfile,
     canDeleteTargetProfile,
+    normalizeUnits,
+    getUnit,
+    isUsefulStat,
+    computeUsefulScore,
+    usefulLineCount,
+    countedUsefulRolls,
+    canGainUseful,
+    expectedUsefulRolls,
+    expectedUsefulGs,
+    buildUsefulReachability,
+    usefulModConversions,
     fmt,
     formatStage,
     FRIBBELS_GEAR_SLOTS,
@@ -61,6 +72,12 @@
     // gear (level, stage, slots, rolls), so it can happen mid-enhancement.
     targetProfiles: defaultTargetProfiles(),
     activeTargetProfileId: DEFAULT_TARGET_PROFILE_ID,
+    // Useful-substat units (hero/build name + useful substat set). Separate
+    // from target profiles; the list may be empty with no active unit, in
+    // which case the Useful tab prompts for creation and everything else is
+    // exactly as before.
+    units: [],
+    activeUnitId: null,
     stage: 0,
     slots: Array.from({ length: SLOT_COUNT }, emptySlot),
     theme: "dark",
@@ -118,6 +135,31 @@
     syncError: document.getElementById("sync-error"),
     syncConfirm: document.getElementById("sync-confirm"),
     syncCancel: document.getElementById("sync-cancel"),
+    unitSelect: document.getElementById("unit-select"),
+    unitNew: document.getElementById("unit-new"),
+    unitEdit: document.getElementById("unit-edit"),
+    unitDuplicate: document.getElementById("unit-duplicate"),
+    unitDelete: document.getElementById("unit-delete"),
+    unitChip: document.getElementById("unit-chip"),
+    unitEmpty: document.getElementById("unit-empty"),
+    unitBody: document.getElementById("unit-body"),
+    unitSummary: document.getElementById("unit-summary"),
+    usefulRows: document.getElementById("useful-rows"),
+    usefulTotal: document.getElementById("useful-total"),
+    usefulRawTotal: document.getElementById("useful-raw-total"),
+    usefulReachRows: document.getElementById("useful-reach-rows"),
+    usefulReachNote: document.getElementById("useful-reach-note"),
+    usefulModGemControl: document.getElementById("useful-modgem-control"),
+    usefulModGemConversions: document.getElementById("useful-modgem-conversions"),
+    unitDialog: document.getElementById("unit-dialog"),
+    unitForm: document.getElementById("unit-form"),
+    unitDialogTitle: document.getElementById("unit-dialog-title"),
+    unitDialogSummary: document.getElementById("unit-dialog-summary"),
+    unitFields: document.getElementById("unit-fields"),
+    unitName: document.getElementById("unit-name"),
+    unitError: document.getElementById("unit-error"),
+    unitCancel: document.getElementById("unit-cancel"),
+    unitConfirm: document.getElementById("unit-confirm"),
     benchGrid: document.getElementById("bench-grid"),
     modgemConversions: document.getElementById("modgem-conversions"),
     flatNote: document.getElementById("flat-note"),
@@ -157,6 +199,9 @@
   let profileSelectSignature = "";
   let profileDialogMode = "new";
   let profileDialogTargetId = null;
+  let unitSelectSignature = "";
+  let unitDialogMode = "new";
+  let unitDialogTargetId = null;
 
   function currentProfile() {
     return getProfile(state.level);
@@ -164,6 +209,10 @@
 
   function activeTargetProfile() {
     return getTargetProfile(state.targetProfiles, state.activeTargetProfileId);
+  }
+
+  function activeUnit() {
+    return getUnit(state.units, state.activeUnitId);
   }
 
   // The active profile's Target/roll for a gear profile, with the gear
@@ -227,6 +276,15 @@
       return;
     }
     state.activeTargetProfileId = targetProfile.id;
+    render();
+    scheduleSave();
+  }
+
+  // Switching the active unit only changes the Useful tab evaluation; the
+  // gear and every raw score are left exactly as they are.
+  function setActiveUnit(id) {
+    const unit = getUnit(state.units, id);
+    state.activeUnitId = unit ? unit.id : null;
     render();
     scheduleSave();
   }
@@ -722,6 +780,190 @@
     noteEl.textContent = note;
   }
 
+  function renderUnitControls() {
+    const unit = activeUnit();
+    const sig = state.units
+      .map(function (u) { return u.id + ":" + u.name + ":" + u.usefulStats.join(","); })
+      .join("|");
+    if (els.unitSelect) {
+      if (sig !== unitSelectSignature) {
+        els.unitSelect.innerHTML =
+          '<option value="">— no unit —</option>' +
+          state.units
+            .map(function (u) { return '<option value="' + escapeHtml(u.id) + '">' + escapeHtml(u.name) + "</option>"; })
+            .join("");
+      }
+      els.unitSelect.value = unit ? unit.id : "";
+    }
+    unitSelectSignature = sig;
+    const hasUnit = Boolean(unit);
+    els.unitEdit.disabled = !hasUnit;
+    els.unitDuplicate.disabled = !hasUnit;
+    els.unitDelete.disabled = !hasUnit;
+    els.unitDelete.title = hasUnit ? "Delete the active unit" : "";
+    els.unitChip.hidden = !hasUnit;
+    if (hasUnit) els.unitChip.textContent = unit.name + " · " + unit.usefulStats.length + " useful";
+  }
+
+  function flatSlotPoints(profile, slot) {
+    if (!profile || profile.level !== 85 || slot.kind !== "flat") return 0;
+    const category = normalizeFlatCategory(slot.category, slot.good);
+    const added = Array.isArray(slot.rolls) ? slot.rolls.length : 0;
+    if (category === "good") return (1 + added) * profile.maxRollPoints;
+    if (category === "fine") return profile.maxRollPoints;
+    return 0;
+  }
+
+  function renderUsefulTab(profile, data, score, flatAdjustment, displayStage, target) {
+    renderUnitControls();
+    const unit = activeUnit();
+    els.unitEmpty.hidden = Boolean(unit);
+    els.unitBody.hidden = !unit;
+    if (!unit) return;
+
+    const useful = computeUsefulScore(profile, data.stats, data.plusThree, data.flats, data.flatRolls, unit.usefulStats);
+    const rawTotal = score.total + flatAdjustment;
+    const occupied = data.slots.filter(function (s) { return s.kind; });
+    const lines = usefulLineCount(data.slots, unit.usefulStats);
+    const countedRolls = countedUsefulRolls(profile, data.slots, unit.usefulStats);
+    const pointsByKey = Object.create(null);
+    score.rows.forEach(function (row) { pointsByKey[row.key] = row.points; });
+
+    els.usefulRows.innerHTML = data.slots
+      .map(function (slot, i) {
+        const isUseful = Boolean(slot.kind) && isUsefulStat(unit.usefulStats, slot.kind, slot.key);
+        const rawPoints = !slot.kind ? 0 : slot.kind === "flat" ? flatSlotPoints(profile, slot) : (pointsByKey[slot.key] || 0);
+        const usefulPoints = isUseful ? rawPoints : 0;
+        const rolls = !slot.kind ? "—" : String(1 + (Array.isArray(slot.rolls) ? slot.rolls.length : 0)) + " rolls";
+        return (
+          '<tr class="' + (isUseful ? "is-useful" : "") + '">' +
+          "<td>" + (i + 1) + "</td>" +
+          "<td>" + escapeHtml(slotLabel(slot)) + (slot.kind === "flat" && slot.category && slot.category !== "none" ? ' <span class="muted">(' + escapeHtml(slot.category) + ")</span>" : "") + "</td>" +
+          '<td class="' + (isUseful ? "useful-yes" : "") + '">' + (!slot.kind ? "—" : isUseful ? "Useful" : "—") + "</td>" +
+          "<td>" + fmt(usefulPoints) + ' <span class="muted">(' + rolls + ")</span></td>" +
+          "<td>" + fmt(rawPoints) + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+    els.usefulTotal.textContent = fmt(useful.total);
+    els.usefulRawTotal.textContent = fmt(rawTotal);
+
+    const expectedRolls15 = expectedUsefulRolls(lines, occupied.length, 15);
+    const expectedGs15 = expectedUsefulGs(profile, data.slots, unit.usefulStats, 15);
+    const benchCurrent = rollsAt(profile, displayStage) * target;
+    const share = rawTotal > 0 ? (useful.total / rawTotal) * 100 : 0;
+    els.unitSummary.innerHTML =
+      "<span>Unit <strong>" + escapeHtml(unit.name) + "</strong></span>" +
+      "<span>Useful lines <strong>" + lines + " / " + occupied.length + "</strong></span>" +
+      "<span>Counted useful rolls <strong>" + countedRolls + "</strong></span>" +
+      "<span>Expected useful rolls at +15 <strong>" + fmt(expectedRolls15) + "</strong></span>" +
+      "<span>Expected useful GS at +15 <strong>" + fmt(expectedGs15) + "</strong></span>" +
+      "<span>Useful share of raw GS <strong>" + share.toFixed(1) + "%</strong></span>" +
+      "<span>Bench at current stage <strong>" + fmt(benchCurrent) + "</strong></span>";
+
+    const canGain = canGainUseful(profile, data.slots, unit.usefulStats);
+    const rows = buildUsefulReachability(profile, displayStage, useful.total, storedTargetFor(profile), {
+      hasGear: occupied.length > 0,
+      canGainUseful: canGain,
+    });
+    els.usefulReachRows.innerHTML = rows
+      .map(function (row) {
+        const isCurrent = row.stage === displayStage;
+        const classes = [isCurrent ? "is-current" : "", row.state === "past" ? "is-past" : ""].filter(Boolean).join(" ");
+        const best = row.bestCase == null ? "—" : fmt(row.bestCase);
+        const title = row.remaining + " remaining roll(s)";
+        return (
+          '<tr class="' + classes + '" data-stage="' + row.stage + '">' +
+          "<td>" + formatStage(row.stage) + (isCurrent ? '<span class="now-tag">current</span>' : "") + "</td>" +
+          "<td>" + row.rolls + "</td>" +
+          "<td>" + fmt(row.benchmark) + "</td>" +
+          '<td title="' + title + '">' + best + "</td>" +
+          "<td>" + resultLabel(row) + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+    const remaining = totalRolls(profile) - rollsAt(profile, displayStage);
+    if (!occupied.length) {
+      els.usefulReachNote.textContent = "Fill at least one slot (Calculator tab) to calculate useful reachability. Benchmarks are shown for reference and are unchanged.";
+    } else if (remaining <= 0) {
+      els.usefulReachNote.textContent = "This gear is at +15; no further upgrades remain. The Bench is unchanged (rolls × Target / roll).";
+    } else if (canGain) {
+      els.usefulReachNote.textContent = "The Bench is unchanged. Best-case useful GS = current useful GS + " + fmt(profile.maxRollPoints) + " pts per remaining roll (" + remaining + " to +15), assuming every remaining roll lands on a useful substat at maximum value.";
+    } else {
+      els.usefulReachNote.textContent = "The Bench is unchanged. No remaining enhancement roll can add useful GS (no useful % line present, or only a Fine flat is useful), so useful best case stays at the current useful GS.";
+    }
+    renderUsefulModGem(profile, data, displayStage, unit);
+  }
+
+  // Per-category Greater mod gem projections scored by useful points. The
+  // selector above shares state.modGemMode with the Mod gem tab; the Bench
+  // stays unchanged and each table starts from that conversion's projected
+  // useful score.
+  function renderUsefulModGem(profile, data, displayStage, unit) {
+    const container = els.usefulModGemConversions;
+    if (!container) return;
+    if (profile.level !== 85) {
+      container.innerHTML = '<p class="mod-plan-empty">Mod gems apply to Lv 85 gear only.</p>';
+      return;
+    }
+    if (state.modGemMode === "off") {
+      container.innerHTML = '<p class="mod-plan-empty">Gem is Off — choose Same stat or Any stat to project useful conversions.</p>';
+      return;
+    }
+    const remaining = totalRolls(profile) - rollsAt(profile, displayStage);
+    const conversions = usefulModConversions(
+      profile, data.stats, data.plusThree, data.flats, data.flatRolls,
+      remaining, state.modGemMode, unit.usefulStats
+    );
+    if (!conversions.length) {
+      container.innerHTML = '<p class="mod-plan-empty">No conversion is possible with the current substats at this stage.</p>';
+      return;
+    }
+    container.innerHTML = conversions
+      .map(function (conv, index) {
+        return (
+          '<section class="sheet-panel conversion-panel" data-conversion="' + conv.key + '">' +
+          '<div class="panel-heading compact"><h2>' + escapeHtml(conv.label) + "</h2>" +
+          '<span class="conversion-flow">' + escapeHtml(conv.sourceLabel) + " \u2192 " + escapeHtml(conv.targetLabel) + "</span></div>" +
+          '<div class="table-wrap"><table class="reach-table">' +
+          "<thead><tr><th>Stage</th><th>Rolls</th><th>Bench</th><th>Best case</th><th>Result</th></tr></thead>" +
+          '<tbody data-useful-modgem-rows="' + index + '"></tbody></table></div>' +
+          '<p class="hint" data-useful-modgem-note="' + index + '"></p>' +
+          "</section>"
+        );
+      })
+      .join("");
+    conversions.forEach(function (conv, index) {
+      const rows = buildUsefulReachability(profile, displayStage, conv.projectedUsefulScore, storedTargetFor(profile), {
+        hasGear: true,
+        canGainUseful: conv.canGainAfter,
+      });
+      container.querySelector('[data-useful-modgem-rows="' + index + '"]').innerHTML = rows
+        .map(function (row) {
+          const isCurrent = row.stage === displayStage;
+          const classes = [isCurrent ? "is-current" : "", row.state === "past" ? "is-past" : ""].filter(Boolean).join(" ");
+          const best = row.bestCase == null ? "\u2014" : fmt(row.bestCase);
+          return (
+            '<tr class="' + classes + '" data-stage="' + row.stage + '">' +
+            "<td>" + formatStage(row.stage) + (isCurrent ? '<span class="now-tag">current</span>' : "") + "</td>" +
+            "<td>" + row.rolls + "</td>" +
+            "<td>" + fmt(row.benchmark) + "</td>" +
+            "<td>" + best + "</td>" +
+            "<td>" + resultLabel(row) + "</td>" +
+            "</tr>"
+          );
+        })
+        .join("");
+      container.querySelector('[data-useful-modgem-note="' + index + '"]').textContent =
+        conv.detail + " \u00b7 Projected useful GS " + fmt(conv.projectedUsefulScore) + " \u00b7 Bench unchanged. " +
+        (conv.canGainAfter
+          ? "Remaining rolls can still land on a useful substat after this conversion."
+          : "No remaining roll can add useful GS after this conversion.");
+    });
+  }
+
   function renderModGemTab(profile, score, hasStats, stage, target, flatAdjustment, data) {
     const gearScore = score.total + flatAdjustment;
     const remaining = totalRolls(profile) - rollsAt(profile, stage);
@@ -1153,6 +1395,13 @@
       btn.title = profile.level !== 85 ? "Mod gems only apply to Lv 85 gear" : "";
     });
     setSelected(els.modGemControl, "modGem", state.modGemMode, true);
+    if (els.usefulModGemControl) {
+      els.usefulModGemControl.querySelectorAll("button").forEach(function (btn) {
+        btn.disabled = profile.level !== 85;
+        btn.title = profile.level !== 85 ? "Mod gems only apply to Lv 85 gear" : "";
+      });
+      setSelected(els.usefulModGemControl, "modGem", state.modGemMode, true);
+    }
 
     els.formulaText.textContent = formulaFor(state.level);
     const activeProfile = activeTargetProfile();
@@ -1194,6 +1443,7 @@
       adjustment: flatAdjustment,
     };
     renderReach(reachRows, profile, displayStage, reachDetail);
+    renderUsefulTab(profile, data, score, flatAdjustment, displayStage, target);
     renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data);
     renderModgemConversions(profile, score, hasStats, displayStage, target, flatAdjustment, data);
     buildBenchmarkCards();
@@ -1378,6 +1628,148 @@
     flashStatus(mode === "duplicate" ? "Profile duplicated" : "Profile created", true);
   }
 
+  function showUnitError(message) {
+    els.unitError.textContent = message;
+    els.unitError.hidden = !message;
+  }
+
+  function closeUnitDialog() {
+    if (typeof els.unitDialog.close === "function") {
+      if (els.unitDialog.open) els.unitDialog.close();
+    } else {
+      els.unitDialog.removeAttribute("open");
+    }
+  }
+
+  function unitStatInputs() {
+    return Array.prototype.slice.call(els.unitDialog.querySelectorAll("[data-useful-stat]"));
+  }
+
+  function setUnitDialogStats(list) {
+    unitStatInputs().forEach(function (input) {
+      input.checked = list.indexOf(input.dataset.usefulStat) !== -1;
+    });
+  }
+
+  function selectedUnitStats() {
+    return unitStatInputs()
+      .filter(function (input) { return input.checked; })
+      .map(function (input) { return input.dataset.usefulStat; });
+  }
+
+  function uniqueUnitName(base, excludeId) {
+    const taken = Object.create(null);
+    state.units.forEach(function (unit) {
+      if (unit.id !== excludeId) taken[unit.name.toLowerCase()] = true;
+    });
+    if (!taken[base.toLowerCase()]) return base;
+    let n = 2;
+    while (taken[(base + " (" + n + ")").toLowerCase()]) n += 1;
+    return base + " (" + n + ")";
+  }
+
+  function newUnitId() {
+    let id = "";
+    do {
+      id = "unit-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+    } while (state.units.some(function (unit) { return unit.id === id; }));
+    return id;
+  }
+
+  function openUnitDialog(mode) {
+    const unit = activeUnit();
+    if (!unit && mode !== "new") return;
+    unitDialogMode = mode;
+    unitDialogTargetId = unit ? unit.id : null;
+    showUnitError("");
+    const isDelete = mode === "delete";
+    els.unitFields.hidden = isDelete;
+    els.unitConfirm.className = isDelete ? "button danger" : "button primary";
+    if (mode === "new") {
+      els.unitDialogTitle.textContent = "New unit";
+      els.unitDialogSummary.textContent = "Name it after a hero or build, then pick its useful substats.";
+      els.unitName.value = "";
+      setUnitDialogStats([]);
+      els.unitConfirm.textContent = "Create unit";
+    } else if (mode === "duplicate") {
+      els.unitDialogTitle.textContent = "Duplicate unit";
+      els.unitDialogSummary.textContent = "Copy of \"" + unit.name + "\" — adjust the name and useful substats if you like.";
+      els.unitName.value = uniqueUnitName(unit.name + " copy", null);
+      setUnitDialogStats(unit.usefulStats.slice());
+      els.unitConfirm.textContent = "Create duplicate";
+    } else if (mode === "edit") {
+      els.unitDialogTitle.textContent = "Edit unit";
+      els.unitDialogSummary.textContent = "Changes apply to this unit only, at any enhancement stage.";
+      els.unitName.value = unit.name;
+      setUnitDialogStats(unit.usefulStats.slice());
+      els.unitConfirm.textContent = "Save unit";
+    } else {
+      els.unitDialogTitle.textContent = "Delete unit";
+      els.unitDialogSummary.textContent = "Delete \"" + unit.name + "\"? This cannot be undone. The gear itself is not touched.";
+      els.unitConfirm.textContent = "Delete unit";
+    }
+    if (typeof els.unitDialog.showModal === "function") {
+      if (!els.unitDialog.open) els.unitDialog.showModal();
+    } else {
+      els.unitDialog.setAttribute("open", "");
+    }
+    if (!isDelete) els.unitName.focus();
+  }
+
+  function confirmUnitDialog(event) {
+    event.preventDefault();
+    const mode = unitDialogMode;
+    if (mode === "delete") {
+      const id = unitDialogTargetId;
+      state.units = state.units.filter(function (unit) { return unit.id !== id; });
+      if (state.activeUnitId === id) state.activeUnitId = null;
+      closeUnitDialog();
+      render();
+      scheduleSave();
+      flashStatus("Unit deleted", false);
+      return;
+    }
+    const name = els.unitName.value.trim();
+    if (!name) {
+      showUnitError("Enter a unit name.");
+      els.unitName.focus();
+      return;
+    }
+    const excludeId = mode === "edit" ? unitDialogTargetId : null;
+    const duplicate = state.units.some(function (unit) {
+      return unit.id !== excludeId && unit.name.toLowerCase() === name.toLowerCase();
+    });
+    if (duplicate) {
+      showUnitError("A unit with that name already exists.");
+      els.unitName.focus();
+      return;
+    }
+    const usefulStats = selectedUnitStats();
+    if (!usefulStats.length) {
+      showUnitError("Pick at least one useful substat.");
+      return;
+    }
+    if (mode === "edit") {
+      const unit = state.units.find(function (u) { return u.id === unitDialogTargetId; });
+      if (!unit) { closeUnitDialog(); return; }
+      unit.name = name;
+      unit.usefulStats = usefulStats;
+      state.activeUnitId = unit.id;
+      closeUnitDialog();
+      render();
+      scheduleSave();
+      flashStatus("Unit saved", true);
+      return;
+    }
+    const created = { id: newUnitId(), name: name, usefulStats: usefulStats };
+    state.units.push(created);
+    state.activeUnitId = created.id;
+    closeUnitDialog();
+    render();
+    scheduleSave();
+    flashStatus(mode === "duplicate" ? "Unit duplicated" : "Unit created", true);
+  }
+
   function applyTheme() {
     document.documentElement.dataset.theme = state.theme;
     const label = state.theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
@@ -1397,8 +1789,12 @@
 
   function saveState() {
     const payload = {
-      version: 4,
+      version: 5,
       level: state.level,
+      units: state.units.map(function (unit) {
+        return { id: unit.id, name: unit.name, usefulStats: unit.usefulStats.slice() };
+      }),
+      activeUnitId: state.activeUnitId,
       targetProfiles: state.targetProfiles.map(function (profile) {
         return {
           id: profile.id,
@@ -1511,12 +1907,16 @@
     }
     const activeProfile = getTargetProfile(state.targetProfiles, saved.activeTargetProfileId);
     if (activeProfile) state.activeTargetProfileId = activeProfile.id;
+    // Useful units (v5): absent in older saves, which load with no units and
+    // no active unit — raw scoring and every other tab are unchanged.
+    state.units = Array.isArray(saved.units) ? normalizeUnits(saved.units) : [];
+    state.activeUnitId = getUnit(state.units, saved.activeUnitId) ? saved.activeUnitId : null;
     const st = Number(saved.stage);
     if (STAGES.includes(st)) state.stage = st;
     state.slots = slotsFromSaved(saved);
     trimRolls();
     if (saved.theme === "dark" || saved.theme === "light") state.theme = saved.theme;
-    if (["calculator", "modgem", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
+    if (["calculator", "useful", "modgem", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
     if (["off", "same", "any"].indexOf(saved.modGemMode) !== -1) state.modGemMode = saved.modGemMode;
     if (typeof saved.lastFribbelsItemId === "string" && saved.lastFribbelsItemId) {
       state.lastFribbelsItemId = saved.lastFribbelsItemId;
@@ -1580,6 +1980,17 @@
     render();
     scheduleSave();
   });
+
+  // The Useful tab's selector drives the same shared modGemMode state.
+  if (els.usefulModGemControl) {
+    els.usefulModGemControl.addEventListener("click", function (event) {
+      const btn = event.target.closest("button[data-mod-gem]");
+      if (!btn || btn.disabled) return;
+      state.modGemMode = btn.dataset.modGem;
+      render();
+      scheduleSave();
+    });
+  }
 
   els.levelControl.addEventListener("click", function (event) {
     const btn = event.target.closest("button[data-level]");
@@ -1784,6 +2195,16 @@
   els.profileDelete.addEventListener("click", function () { openProfileDialog("delete"); });
   els.profileForm.addEventListener("submit", confirmProfileDialog);
   els.profileCancel.addEventListener("click", closeProfileDialog);
+
+  els.unitSelect.addEventListener("change", function (event) {
+    setActiveUnit(event.target.value);
+  });
+  els.unitNew.addEventListener("click", function () { openUnitDialog("new"); });
+  els.unitEdit.addEventListener("click", function () { openUnitDialog("edit"); });
+  els.unitDuplicate.addEventListener("click", function () { openUnitDialog("duplicate"); });
+  els.unitDelete.addEventListener("click", function () { openUnitDialog("delete"); });
+  els.unitForm.addEventListener("submit", confirmUnitDialog);
+  els.unitCancel.addEventListener("click", closeUnitDialog);
 
   els.syncToFribbels.addEventListener("click", openFribbelsSync);
 

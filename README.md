@@ -74,7 +74,11 @@ best-case score = current score (including flat bonus) + remaining rolls × max 
 
 A maximum roll is worth **8 points on Lv 85** for every non-flat stat. Under GS scoring a maximum Lv 88 roll varies by stat (9 / 10 / 9.60 / 9.14), so Lv 88 projections use the average maximum, **2581/280 ≈ 9.22 points per roll**. A stage is reachable when the best-case score is at least that stage's benchmark. Results are shown as `Reachable`, `Not reachable`, `Met`, or `Below`; stages already passed are shown as `—`. Reachability is **raw** — the mod gem projection lives in its own tab and is never added here.
 
-The four sheets — **Calculator**, **Mod gem**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
+### Useful substat model (Useful tab)
+
+The **Useful** tab evaluates the same gear for one **unit** — a named hero/build with its own set of useful substats (any of the 8 scoring stats, plus flat ATK/HP/DEF). Units are managed with New/Edit/Duplicate/Delete on that tab and are saved independently of Target profiles (the active Target profile still supplies Target / roll). **Useful GS** counts points only from substats in the active unit's useful set; enhancement rolls that land on other substats add nothing to it. Useful flats follow the existing Lv 85 Good/Fine rules and count only when the flat itself is marked useful (Lv 88 flats never count). The tab shows the useful lines on the gear, counted useful rolls, expected useful rolls/GS at +15 (enhancement rolls spread uniformly over the occupied substats — 2.25 expected rolls per useful line on a full 4-line piece), and a useful reachability table whose **Bench is unchanged** (`rolls × Target / roll`): useful best case assumes every remaining roll lands on a useful substat at maximum value, and cannot gain when no useful line can still gain. The Useful tab also projects the Greater mod gem per conversion category, scored by useful points (each category picks the source/target with the best useful delta, which can differ from the raw best) with its own Off/Same/Any selector synced to the Mod gem tab's setting and the Bench unchanged. Raw total GS, benchmarks and reachability on the other tabs are unaffected, and with no unit created the feature is simply off.
+
+The five sheets — **Calculator**, **Useful**, **Mod gem**, **Benchmarks**, **Reference** — switch in a tab bar at the top of the window, just under the formula bar.
 
 ### Mod gem tab (Lv 85 only)
 
