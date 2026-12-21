@@ -590,10 +590,36 @@
     }, 0);
   }
 
-  // Useful reachability: the Bench is deliberately unchanged (rolls x
-  // Target/roll); only the score and best case are useful-only. Best case
-  // assumes every remaining roll lands on a useful line at max value, and
-  // only when such a line can still gain (see canGainUseful).
+  // Average reforge gain per substat (Lv 85): total average reforge gain
+  // 854029/71680 spread over 4 substats. See CALCULATIONS.md section 2.
+  const AVG_REFORGE_PER_SUBSTAT_NUM = 854029;
+  const AVG_REFORGE_PER_SUBSTAT_DEN = 286720;
+
+  // Useful Bench depends on n, the number of useful lines on the gear,
+  // instead of the full 9 rolls: Target/roll x (n + stage/3) counts the n
+  // base rolls plus the enhancement rolls up to the stage, and each of the
+  // (4 - n) undesired substats contributes its average reforge gain. At
+  // +15 this is Target/roll x (5 + n) + (4 - n) x 2.9786... GS, coinciding
+  // with the raw Bench rolls x Target/roll at n = 4 purely through the
+  // formula, not by construction.
+  function usefulBenchmark(profile, perRoll, stage, usefulLines) {
+    const target = resolvePerRoll(profile, perRoll);
+    const n = Math.max(0, Math.min(4, Number(usefulLines) || 0));
+    const fraction = parsePerRollFraction(perRoll);
+    const thirds = 3 * n + Number(stage); // useful rolls in thirds: n + stage/3
+    let targetPart;
+    if (fraction && Number.isSafeInteger(thirds * fraction.num)) {
+      targetPart = (thirds * fraction.num) / (3 * fraction.den);
+    } else {
+      targetPart = (thirds / 3) * target;
+    }
+    return targetPart + (4 - n) * (AVG_REFORGE_PER_SUBSTAT_NUM / AVG_REFORGE_PER_SUBSTAT_DEN);
+  }
+
+  // Useful reachability: the Bench is the n-dependent useful bench above
+  // (options.usefulLines; without it, the raw rolls x Target/roll bench).
+  // Best case assumes every remaining roll lands on a useful line at max
+  // value, and only when such a line can still gain (see canGainUseful).
   function buildUsefulReachability(profile, currentStage, usefulScore, perRoll, options) {
     const opts = options || {};
     const target = resolvePerRoll(profile, perRoll);
@@ -601,7 +627,9 @@
     const maxRollPoints = profile.maxRollPoints;
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);
-      const benchmark = benchmarkForRolls(perRoll, rolls, target);
+      const benchmark = opts.usefulLines == null
+        ? benchmarkForRolls(perRoll, rolls, target)
+        : usefulBenchmark(profile, perRoll, stage, opts.usefulLines);
       const remaining = Math.max(0, rolls - currentRolls);
       if (stage < currentStage) {
         return { stage: stage, rolls: rolls, benchmark: benchmark, bestCase: null, remaining: 0, state: "past", reachable: null };
@@ -1256,7 +1284,9 @@
       const modFlats = {};
       FLAT_STAT_KEYS.forEach(function (key) { modFlats[key] = Object.assign({}, flatValues[key] || {}); });
       mutate(modStats, modFlats);
-      conv.canGainAfter = canGainUseful(profile, slotsFrom(modStats, modFlats), useful);
+      const afterSlots = slotsFrom(modStats, modFlats);
+      conv.canGainAfter = canGainUseful(profile, afterSlots, useful);
+      conv.usefulLinesAfter = usefulLineCount(afterSlots, useful);
       conv.projectedUsefulScore = currentUseful + conv.usefulDelta;
       return conv;
     }
@@ -1935,6 +1965,7 @@
     expectedUsefulRolls: expectedUsefulRolls,
     expectedUsefulGs: expectedUsefulGs,
     buildUsefulReachability: buildUsefulReachability,
+    usefulBenchmark: usefulBenchmark,
     round2: round2,
     fmt: fmt,
     weightLabel: weightLabel,

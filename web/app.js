@@ -49,6 +49,7 @@
     expectedUsefulGs,
     buildUsefulReachability,
     usefulModConversions,
+    usefulBenchmark,
     fmt,
     formatStage,
     FRIBBELS_GEAR_SLOTS,
@@ -851,7 +852,7 @@
 
     const expectedRolls15 = expectedUsefulRolls(lines, occupied.length, 15);
     const expectedGs15 = expectedUsefulGs(profile, data.slots, unit.usefulStats, 15);
-    const benchCurrent = rollsAt(profile, displayStage) * target;
+    const benchCurrent = usefulBenchmark(profile, storedTargetFor(profile), displayStage, lines);
     const share = rawTotal > 0 ? (useful.total / rawTotal) * 100 : 0;
     els.unitSummary.innerHTML =
       "<span>Unit <strong>" + escapeHtml(unit.name) + "</strong></span>" +
@@ -866,6 +867,7 @@
     const rows = buildUsefulReachability(profile, displayStage, useful.total, storedTargetFor(profile), {
       hasGear: occupied.length > 0,
       canGainUseful: canGain,
+      usefulLines: lines,
     });
     els.usefulReachRows.innerHTML = rows
       .map(function (row) {
@@ -886,21 +888,21 @@
       .join("");
     const remaining = totalRolls(profile) - rollsAt(profile, displayStage);
     if (!occupied.length) {
-      els.usefulReachNote.textContent = "Fill at least one slot (Calculator tab) to calculate useful reachability. Benchmarks are shown for reference and are unchanged.";
+      els.usefulReachNote.textContent = "Fill at least one slot (Calculator tab) to calculate useful reachability. The useful Bench is Target / roll × (useful lines + stage/3) + (4 − useful lines) × 2.98 average reforge gain per substat.";
     } else if (remaining <= 0) {
-      els.usefulReachNote.textContent = "This gear is at +15; no further upgrades remain. The Bench is unchanged (rolls × Target / roll).";
+      els.usefulReachNote.textContent = "This gear is at +15; no further upgrades remain. Useful Bench = Target / roll × (5 + useful lines) + (4 − useful lines) × 2.98.";
     } else if (canGain) {
-      els.usefulReachNote.textContent = "The Bench is unchanged. Best-case useful GS = current useful GS + " + fmt(profile.maxRollPoints) + " pts per remaining roll (" + remaining + " to +15), assuming every remaining roll lands on a useful substat at maximum value.";
+      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3) + (4 − useful lines) × 2.98 (average reforge gain per substat). Best-case useful GS = current useful GS + " + fmt(profile.maxRollPoints) + " pts per remaining roll (" + remaining + " to +15), assuming every remaining roll lands on a useful substat at maximum value.";
     } else {
-      els.usefulReachNote.textContent = "The Bench is unchanged. No remaining enhancement roll can add useful GS (no useful % line present, or only a Fine flat is useful), so useful best case stays at the current useful GS.";
+      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3) + (4 − useful lines) × 2.98. No remaining enhancement roll can add useful GS (no useful % line present, or only a Fine flat is useful), so useful best case stays at the current useful GS.";
     }
     renderUsefulModGem(profile, data, displayStage, unit);
   }
 
   // Per-category Greater mod gem projections scored by useful points. The
-  // selector above shares state.modGemMode with the Mod gem tab; the Bench
-  // stays unchanged and each table starts from that conversion's projected
-  // useful score.
+  // selector above shares state.modGemMode with the Mod gem tab; each table
+  // uses the useful Bench for its post-conversion useful line count and
+  // starts from that conversion's projected useful score.
   function renderUsefulModGem(profile, data, displayStage, unit) {
     const container = els.usefulModGemConversions;
     if (!container) return;
@@ -939,6 +941,7 @@
       const rows = buildUsefulReachability(profile, displayStage, conv.projectedUsefulScore, storedTargetFor(profile), {
         hasGear: true,
         canGainUseful: conv.canGainAfter,
+        usefulLines: conv.usefulLinesAfter,
       });
       container.querySelector('[data-useful-modgem-rows="' + index + '"]').innerHTML = rows
         .map(function (row) {
@@ -957,7 +960,7 @@
         })
         .join("");
       container.querySelector('[data-useful-modgem-note="' + index + '"]').textContent =
-        conv.detail + " \u00b7 Projected useful GS " + fmt(conv.projectedUsefulScore) + " \u00b7 Bench unchanged. " +
+        conv.detail + " \u00b7 Projected useful GS " + fmt(conv.projectedUsefulScore) + " \u00b7 Useful Bench for " + conv.usefulLinesAfter + " useful line(s) after conversion. " +
         (conv.canGainAfter
           ? "Remaining rolls can still land on a useful substat after this conversion."
           : "No remaining roll can add useful GS after this conversion.");
