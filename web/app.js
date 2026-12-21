@@ -50,6 +50,7 @@
     expectedUsefulGs,
     buildUsefulReachability,
     usefulModConversions,
+    bestUsefulModConversion,
     usefulBenchmark,
     fmt,
     formatStage,
@@ -624,7 +625,7 @@
       panel.tallyCount.textContent = String(totalRollCount());
       panel.tallyStage.textContent = formatStage(displayStage);
       panel.tallyRolls.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
-      panel.tallyScore.textContent = fmt(panel.key === "calculator" && usefulTotal != null ? usefulTotal : scoreTotal);
+      panel.tallyScore.textContent = fmt(usefulTotal != null ? usefulTotal : scoreTotal);
       panel.hint.textContent = occupied.length === 0
         ? "Pick a substat into a slot first."
         : full
@@ -941,6 +942,13 @@
       container.innerHTML = '<p class="mod-plan-empty">No conversion is possible with the current substats at this stage.</p>';
       return;
     }
+    renderUsefulModTables(container, conversions, profile, displayStage);
+  }
+
+  // One useful reachability table per conversion: projected useful score,
+  // useful Bench for the post-conversion line count. Shared by the Useful
+  // tab and (in Calculator useful mode) the Mod gem tab.
+  function renderUsefulModTables(container, conversions, profile, displayStage) {
     container.innerHTML = conversions
       .map(function (conv, index) {
         return (
@@ -985,7 +993,7 @@
     });
   }
 
-  function renderModGemTab(profile, score, hasStats, stage, target, flatAdjustment, data) {
+  function renderModGemTab(profile, score, hasStats, stage, target, flatAdjustment, data, usefulMode, markedStats, usefulCalc) {
     const gearScore = score.total + flatAdjustment;
     const remaining = totalRolls(profile) - rollsAt(profile, stage);
     const flatCount = countPresentFlats(data.flats);
@@ -1016,6 +1024,54 @@
         eligible.push(FLAT_LABELS[key] + " (" + (cat === "none" ? "none, " : "") + "base roll only)");
       }
     });
+
+    // Useful mirror: when the Calculator is in useful mode (slots marked),
+    // the live panel scores the best conversion by useful points instead.
+    if (usefulMode && profile.level === 85 && usefulCalc) {
+      const best = state.modGemMode !== "off" && (hasStats || flatCount > 0)
+        ? bestUsefulModConversion(profile, data.stats, data.plusThree, data.flats, data.flatRolls, remaining, state.modGemMode, markedStats)
+        : null;
+      let uReason = null;
+      if (state.modGemMode === "off") uReason = "Gem is Off \u2014 choose Same stat or Any stat to project a useful conversion.";
+      else if (!hasStats && flatCount === 0) uReason = "Fill a slot with a substat first.";
+      else if (!best || best.usefulDelta <= 1e-9) uReason = "No eligible base roll can be modded for a useful gain at this stage.";
+      let live =
+        '<div class="modgem-live-head">Live at ' + formatStage(stage) + " \u00b7 Useful mode (" + markedStats.length + " marked)</div>" +
+        '<div class="modgem-live-row">' +
+        "<span>Useful GS <strong>" + fmt(usefulCalc.total) + "</strong></span>" +
+        "<span>Remaining rolls <strong>" + remaining + "</strong></span>" +
+        "<span>Eligible sources <strong>" + (eligible.length ? eligible.join(", ") : "none") + "</strong></span>" +
+        "</div>";
+      if (!uReason) {
+        live +=
+          '<div class="modgem-live-row">' +
+          "<span>Useful gain <strong>+" + fmt(best.usefulDelta) + "</strong></span>" +
+          "<span>Projected useful GS <strong>" + fmt(best.projectedUsefulScore) + "</strong></span>" +
+          "</div>";
+      } else {
+        live += '<div class="modgem-live-empty">' + uReason + "</div>";
+      }
+      els.modGemLive.innerHTML = live;
+      if (!uReason) {
+        const modeText = state.modGemMode === "same" ? "Same stat" : "Any stat";
+        els.modPlan.innerHTML =
+          '<div class="mod-plan-head"><strong>Greater mod gem \u00b7 ' + modeText +
+          '</strong><span>Useful mode \u00b7 1 base roll kept</span></div>' +
+          '<div class="mod-plan-flow">' +
+          '<span class="mod-plan-label">FROM</span>' +
+          '<span class="mod-plan-stat">' + escapeHtml(best.sourceLabel) + "</span>" +
+          '<span class="mod-plan-arrow">\u2192</span>' +
+          '<span class="mod-plan-label">TO</span>' +
+          '<span class="mod-plan-stat">' + escapeHtml(best.targetLabel) + "</span>" +
+          '<span class="mod-plan-gain">Useful +' + fmt(best.usefulDelta) + " pts</span>" +
+          "</div>";
+      } else {
+        els.modPlan.innerHTML =
+          '<div class="mod-plan-head"><strong>Greater mod gem</strong></div>' +
+          '<div class="mod-plan-empty">' + uReason + "</div>";
+      }
+      return;
+    }
 
     let reason = null;
     if (profile.level !== 85) reason = "Mod gems apply to Lv 85 gear only.";
@@ -1087,8 +1143,30 @@
   // given gear and stage. The deltas come from calc.js so the Bench and the
   // best-case score reflect that specific conversion. Container is passed in
   // so the Mod gem tab can render the same set.
-  function renderConversionTables(container, profile, score, hasStats, stage, target, flatAdjustment, data) {
+  function renderConversionTables(container, profile, score, hasStats, stage, target, flatAdjustment, data, usefulMode, markedStats) {
     const remaining = totalRolls(profile) - rollsAt(profile, stage);
+    // Useful mirror: same per-category tables, scored by useful points and
+    // respecting the Off/Same/Any selector (as on the Useful tab).
+    if (usefulMode && profile.level === 85) {
+      if (state.modGemMode === "off") {
+        container.innerHTML =
+          '<div class="sheet-panel conversion-panel">' +
+          '<p class="mod-plan-empty">Gem is Off \u2014 choose Same stat or Any stat to project useful conversions.</p></div>';
+        return;
+      }
+      const usefulConversions = usefulModConversions(
+        profile, data.stats, data.plusThree, data.flats, data.flatRolls,
+        remaining, state.modGemMode, markedStats
+      );
+      if (!usefulConversions.length) {
+        container.innerHTML =
+          '<div class="sheet-panel conversion-panel">' +
+          '<p class="mod-plan-empty">No conversion is possible with the current substats at this stage.</p></div>';
+        return;
+      }
+      renderUsefulModTables(container, usefulConversions, profile, stage);
+      return;
+    }
     const conversions = modConversions(
       profile,
       data.stats,
@@ -1162,8 +1240,8 @@
     });
   }
 
-  function renderModgemConversions(profile, score, hasStats, stage, target, flatAdjustment, data) {
-    renderConversionTables(els.modgemConversions, profile, score, hasStats, stage, target, flatAdjustment, data);
+  function renderModgemConversions(profile, score, hasStats, stage, target, flatAdjustment, data, usefulMode, markedStats) {
+    renderConversionTables(els.modgemConversions, profile, score, hasStats, stage, target, flatAdjustment, data, usefulMode, markedStats);
   }
 
   // Gear snapshot for Fribbels sync: level, stage and the four slots.
@@ -1486,8 +1564,8 @@
         };
     renderReach(reachRows, profile, displayStage, reachDetail);
     renderUsefulTab(profile, data, score, flatAdjustment, displayStage, target);
-    renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data);
-    renderModgemConversions(profile, score, hasStats, displayStage, target, flatAdjustment, data);
+    renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data, usefulMode, markedStats, usefulCalc);
+    renderModgemConversions(profile, score, hasStats, displayStage, target, flatAdjustment, data, usefulMode, markedStats);
     buildBenchmarkCards();
     renderBenchmarks(profile, displayStage);
   }

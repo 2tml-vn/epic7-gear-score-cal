@@ -1416,6 +1416,16 @@
     return out;
   }
 
+  // Overall best useful conversion across categories (highest useful
+  // delta), or null when no conversion is possible in the given mode.
+  function bestUsefulModConversion(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats) {
+    const conversions = usefulModConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats);
+    if (!conversions.length) return null;
+    return conversions.reduce(function (best, conv) {
+      return !best || conv.usefulDelta > best.usefulDelta + 1e-9 ? conv : best;
+    }, null);
+  }
+
   // Reachability projects the score (including any flat score bonus) and the
   // remaining rolls against a raw benchmark. Optional deltas let the Mod gem
   // tab show a conversion's score effect without changing the Calculator table.
@@ -1936,6 +1946,7 @@
     bestGreaterModGain: bestGreaterModGain,
     modConversions: modConversions,
     usefulModConversions: usefulModConversions,
+    bestUsefulModConversion: bestUsefulModConversion,
     getProfile: getProfile,
     rollsAt: rollsAt,
     totalRolls: totalRolls,
