@@ -521,6 +521,21 @@
     return { total: total, rows: rows };
   }
 
+  // Useful-stat ids ("kind:key") for slots the user marked useful directly
+  // on the gear (Calculator tab). Feeding this list into the useful-score
+  // helpers switches that gear's evaluation to the useful method.
+  function markedUsefulStats(slots) {
+    if (!Array.isArray(slots)) return [];
+    const out = [];
+    slots.forEach(function (slot) {
+      if (slot && slot.kind && slot.useful) {
+        const id = slot.kind + ":" + slot.key;
+        if (out.indexOf(id) === -1) out.push(id);
+      }
+    });
+    return out;
+  }
+
   function usefulLineCount(slots, usefulStats) {
     if (!Array.isArray(slots)) return 0;
     return slots.filter(function (slot) {
@@ -754,7 +769,7 @@
         : false;
       const id = kind + ":" + key;
       if (!valid || used[id]) {
-        normalized.push({ kind: "", key: "", value: "", rolls: [], category: "none" });
+        normalized.push({ kind: "", key: "", value: "", rolls: [], category: "none", useful: false });
         continue;
       }
       used[id] = true;
@@ -768,6 +783,7 @@
         value: flat ? "" : (raw.value == null ? "" : String(raw.value)),
         rolls: rolls,
         category: flat ? normalizeFlatCategory(raw.category, raw.good) : "none",
+        useful: Boolean(raw.useful),
       });
       if (flat) {
         flats[key] = { present: true, category: normalized[i].category };
@@ -1949,6 +1965,7 @@
     getUnit: getUnit,
     isUsefulStat: isUsefulStat,
     computeUsefulScore: computeUsefulScore,
+    markedUsefulStats: markedUsefulStats,
     usefulLineCount: usefulLineCount,
     countedUsefulRolls: countedUsefulRolls,
     canGainUseful: canGainUseful,

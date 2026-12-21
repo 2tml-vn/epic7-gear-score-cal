@@ -856,7 +856,8 @@ tr.is-useful {
 }
 
 .slot-good,
-.slot-fine {
+.slot-fine,
+.slot-useful {
   height: 22px;
   margin-left: 6px;
   padding: 0 6px;
@@ -868,8 +869,16 @@ tr.is-useful {
   font-size: 10.5px;
 }
 
-.slot-fine {
+.slot-fine,
+.slot-useful {
   margin-left: 4px;
+}
+
+.slot-useful.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .slot-good.is-active {
@@ -985,7 +994,8 @@ tr.is-useful {
 .value-cell input[hidden],
 .flat-tag-marker[hidden],
 .slot-good[hidden],
-.slot-fine[hidden] {
+.slot-fine[hidden],
+.slot-useful[hidden] {
   display: none;
 }
 

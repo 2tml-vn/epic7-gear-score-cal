@@ -42,6 +42,7 @@
     getUnit,
     isUsefulStat,
     computeUsefulScore,
+    markedUsefulStats,
     usefulLineCount,
     countedUsefulRolls,
     canGainUseful,
@@ -64,7 +65,7 @@
   const STORAGE_KEY = "e7-gear-sheet-v1";
   const SLOT_COUNT = 4;
 
-  const emptySlot = () => ({ kind: "", key: "", value: "", rolls: [], category: "none" });
+  const emptySlot = () => ({ kind: "", key: "", value: "", rolls: [], category: "none", useful: false });
 
   const state = {
     level: 85,
@@ -101,6 +102,7 @@
     rollCount: document.getElementById("roll-count"),
     statRows: document.getElementById("stat-rows"),
     totalScore: document.getElementById("total-score"),
+    totalLabel: document.getElementById("total-label"),
     reachRows: document.getElementById("reach-rows"),
     reachNote: document.getElementById("reach-note"),
     modGemControl: document.getElementById("mod-gem-control"),
@@ -375,6 +377,8 @@
         '" aria-pressed="false" title="Good: base roll and added rolls lower every Bench">Good</button>' +
         '<button class="slot-fine" type="button" data-role="slot-fine" data-slot="' + i +
         '" aria-pressed="false" title="Fine: only the base roll lowers every Bench">Fine</button>' +
+        '<button class="slot-useful" type="button" data-role="slot-useful" data-slot="' + i +
+        '" aria-pressed="false" title="Mark useful: Calculator switches to useful scoring for marked substats">Useful</button>' +
         '<span class="value-projection" hidden></span>' +
         "</div>" +
         '<div class="plus3-list" data-role="slot-rolls" data-slot="' + i + '"></div>' +
@@ -390,7 +394,8 @@
         state.slots[i] = emptySlot();
       }
     });
-    state.slots[index] = { kind: kind, key: key, value: "", rolls: [], category: "none" };
+    const keepUseful = Boolean(state.slots[index] && state.slots[index].useful);
+    state.slots[index] = { kind: kind, key: key, value: "", rolls: [], category: "none", useful: keepUseful };
   }
 
   function clearSlot(index) {
@@ -430,7 +435,7 @@
     trimRollsTo(Math.max(0, Math.floor((15 - state.stage) / 3)));
   }
 
-  function renderSlots(profile, score) {
+  function renderSlots(profile, score, usefulMode) {
     const used = Object.create(null);
     state.slots.forEach(function (slot) {
       if (slot.kind) used[slot.kind + ":" + slot.key] = true;
@@ -460,6 +465,7 @@
       const marker = tr.querySelector(".flat-tag-marker");
       const good = tr.querySelector('[data-role="slot-good"]');
       const fine = tr.querySelector('[data-role="slot-fine"]');
+      const usefulBtn = tr.querySelector('[data-role="slot-useful"]');
       const projection = tr.querySelector(".value-projection");
       const category = normalizeFlatCategory(slot.category, slot.good);
 
@@ -483,6 +489,16 @@
         : category === "fine"
         ? "Clear the Fine marker (back to none)"
         : "Mark Fine: only the base roll lowers every Bench";
+      if (usefulBtn) {
+        const marked = Boolean(slot.kind && slot.useful);
+        usefulBtn.hidden = !slot.kind;
+        usefulBtn.classList.toggle("is-active", marked);
+        usefulBtn.setAttribute("aria-pressed", String(marked));
+        usefulBtn.title = marked
+          ? "Useful: counted in useful scoring (click to unmark)"
+          : "Mark useful: Calculator switches to useful scoring for marked substats";
+      }
+      tr.classList.toggle("is-useful", Boolean(slot.kind && slot.useful));
 
       if (isPct) {
         const sig = profile.key + "|" + slot.key;
@@ -544,14 +560,16 @@
       const row = isPct
         ? score.rows.find(function (item) { return item.key === slot.key; })
         : null;
-      const points = row ? row.points : 0;
+      const points = usefulMode
+        ? (!slot.useful ? 0 : isFlat ? flatSlotPoints(profile, slot) : row ? row.points : 0)
+        : row ? row.points : 0;
       pointsCell.textContent = fmt(points);
       pointsCell.classList.toggle("is-zero", points === 0);
       tr.classList.toggle("has-plus3", slot.rolls.length > 0);
     });
   }
 
-  function syncAddRollControls(profile, displayStage, scoreTotal) {
+  function syncAddRollControls(profile, displayStage, scoreTotal, usefulTotal) {
     const occupied = state.slots
       .map(function (slot, index) { return { slot: slot, index: index }; })
       .filter(function (entry) { return Boolean(entry.slot.kind); });
@@ -606,7 +624,7 @@
       panel.tallyCount.textContent = String(totalRollCount());
       panel.tallyStage.textContent = formatStage(displayStage);
       panel.tallyRolls.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
-      panel.tallyScore.textContent = fmt(scoreTotal);
+      panel.tallyScore.textContent = fmt(panel.key === "calculator" && usefulTotal != null ? usefulTotal : scoreTotal);
       panel.hint.textContent = occupied.length === 0
         ? "Pick a substat into a slot first."
         : full
@@ -1382,6 +1400,13 @@
     const flatAdjustment = resolveFlatAdjustment(profile, flatCount, target, data.flatRolls, data.flats);
     const hasStats = score.rows.some(function (row) { return row.value > 0; });
     const displayStage = effectiveStage(state.stage, totalRollCount());
+    // Gear-local useful marks (rows toggled Useful above): any mark switches
+    // the Calculator evaluation to the useful method for the marked slots.
+    const markedStats = markedUsefulStats(data.slots);
+    const usefulMode = markedStats.length > 0;
+    const usefulCalc = usefulMode
+      ? computeUsefulScore(profile, data.stats, data.plusThree, data.flats, data.flatRolls, markedStats)
+      : null;
 
     setSelected(els.levelControl, "level", state.level, false);
     setSelected(els.enhanceControl, "stage", displayStage, false);
@@ -1417,9 +1442,10 @@
     syncApprox(els.targetPerRoll, els.targetPerRollApprox);
     renderProfileControls();
     els.rollCount.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
-    els.totalScore.textContent = fmt(score.total + flatAdjustment);
+    els.totalScore.textContent = fmt(usefulMode ? usefulCalc.total : score.total + flatAdjustment);
+    if (els.totalLabel) els.totalLabel.textContent = usefulMode ? "TOTAL USEFUL GS" : "TOTAL GEAR SCORE";
 
-    renderSlots(profile, score);
+    renderSlots(profile, score, usefulMode);
     els.flatNote.hidden = flatAdjustment === 0;
     els.flatNote.textContent = flatAdjustment > 0
       ? "Each counted flat roll adds " + fmt(profile.maxRollPoints) +
@@ -1428,23 +1454,36 @@
         flatParts.map(function (part) { return part.label + " = " + fmt(part.points); }).join("; ") + "). The Bench is unchanged."
       : "";
 
-    syncAddRollControls(profile, displayStage, score.total + flatAdjustment);
+    syncAddRollControls(profile, displayStage, score.total + flatAdjustment, usefulMode ? usefulCalc.total : null);
     renderRollLog();
-    const reachRows = buildReachability(
-      profile,
-      displayStage,
-      score.total,
-      hasStats,
-      storedTargetFor(profile),
-      flatCount,
-      data.flatRolls,
-      data.flats
-    );
-    const reachDetail = {
-      target: target,
-      parts: flatParts,
-      adjustment: flatAdjustment,
-    };
+    const reachRows = usefulMode
+      ? buildUsefulReachability(profile, displayStage, usefulCalc.total, storedTargetFor(profile), {
+          hasGear: occupiedCount > 0,
+          canGainUseful: canGainUseful(profile, data.slots, markedStats),
+          usefulLines: markedStats.length,
+        })
+      : buildReachability(
+          profile,
+          displayStage,
+          score.total,
+          hasStats,
+          storedTargetFor(profile),
+          flatCount,
+          data.flatRolls,
+          data.flats
+        );
+    const reachDetail = usefulMode
+      ? {
+          target: target,
+          parts: [],
+          adjustment: 0,
+          extraNote: "Useful mode: only the " + markedStats.length + " marked substat(s) count; clear all Useful marks to return to raw scoring.",
+        }
+      : {
+          target: target,
+          parts: flatParts,
+          adjustment: flatAdjustment,
+        };
     renderReach(reachRows, profile, displayStage, reachDetail);
     renderUsefulTab(profile, data, score, flatAdjustment, displayStage, target);
     renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data);
@@ -1814,6 +1853,7 @@
           value: slot.value,
           rolls: slot.rolls.slice(),
           category: normalizeFlatCategory(slot.category, slot.good),
+          useful: Boolean(slot.useful),
         };
       }),
       theme: state.theme,
@@ -1858,6 +1898,7 @@
             ? raw.rolls.map(function (v) { return v == null ? "" : String(v); })
             : [],
           category: kind === "flat" ? normalizeFlatCategory(raw.category, raw.good) : "none",
+          useful: Boolean(raw.useful),
         };
       }
       return out;
@@ -2101,6 +2142,16 @@
       clearSlot(Number(clear.dataset.slot));
       render();
       scheduleSave();
+      return;
+    }
+    const usefulBtn = event.target.closest('[data-role="slot-useful"]');
+    if (usefulBtn && !usefulBtn.disabled) {
+      const slot = state.slots[Number(usefulBtn.dataset.slot)];
+      if (slot && slot.kind) {
+        slot.useful = !slot.useful;
+        render();
+        scheduleSave();
+      }
       return;
     }
     const categoryBtn = event.target.closest('[data-role="slot-good"], [data-role="slot-fine"]');
