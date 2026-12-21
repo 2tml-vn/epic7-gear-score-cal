@@ -174,7 +174,7 @@
         <section id="view-useful" class="sheet-view" aria-label="Useful substats" hidden>
           <div class="view-heading">
             <h2>Useful substats</h2>
-            <p>Evaluate this gear for one unit: only substats marked useful for that unit count. The useful Bench depends on how many useful lines the gear has: Target / roll × (useful lines + stage/3) + (4 − useful lines) × 2.98 average reforge gain per substat.</p>
+            <p>Evaluate this gear for one unit: only substats marked useful for that unit count. The useful Bench depends on how many useful lines the gear has: Target / roll × (useful lines + stage/3).</p>
           </div>
           <div class="setup-bar sheet-panel">
             <div class="setup-group">
@@ -403,7 +403,7 @@
               <h3>Useful substat model</h3>
               <ul class="notes-list">
                 <li>A <strong>unit</strong> is a named hero/build with a set of useful substats (the 8 scoring stats, plus flat ATK/HP/DEF). Units are managed on the <strong>Useful</strong> tab and are independent of Target profiles; the active Target profile still supplies Target / roll.</li>
-                <li><strong>Useful GS</strong> counts points only from useful substats. The <strong>useful Bench</strong> depends on n, the number of useful lines on the gear: <code>Target / roll × (n + stage/3) + (4 − n) × 2.9786</code>, where 2.9786 GS is the average reforge gain per substat (total 11.9145 over 4 substats; see <code>CALCULATIONS.md</code>). At +15 this is <code>Target / roll × (5 + n) + (4 − n) × 2.9786</code> — 45.42 / 48.52 / 51.62 / 54.72 GS at the default 6.08 for n = 1–4. Useful best case assumes every remaining roll lands on a useful substat at maximum value, and cannot gain at all when no useful line is present (or only a Fine flat is useful).</li>
+                <li><strong>Useful GS</strong> counts points only from useful substats. The <strong>useful Bench</strong> depends on n, the number of useful lines on the gear: <code>Target / roll × (n + stage/3)</code>. At +15 this is <code>Target / roll × (5 + n)</code> — 36.48 / 42.56 / 48.64 / 54.72 GS at the default 6.08 for n = 1–4. Useful best case assumes every remaining roll lands on a useful substat at maximum value, and cannot gain at all when no useful line is present (or only a Fine flat is useful).</li>
                 <li>Expected useful GS at +15 spreads the 5 enhancement rolls uniformly over the gear's occupied substats — with 4 substats that is 2.25 expected rolls per useful line, so enhancement rolls that miss useful lines add nothing to Useful GS.</li>
                 <li>Useful flats follow the existing Lv 85 Good/Fine rules and must themselves be marked useful; Lv 88 flats never count. Raw scoring on the Calculator tab is unaffected.</li>
                 <li>The Greater mod gem (Lv 85 only) is also projected per conversion category on the Useful tab, scored by useful delta — the change in useful points of the affected lines — with each table using the useful Bench for its post-conversion useful line count. Its Off/Same/Any selector shares the Mod gem tab's setting.</li>

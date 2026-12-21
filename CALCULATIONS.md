@@ -127,3 +127,28 @@ GS row, if one stat kind carried the whole average:
 | Crit Chance% | 5038093/1032192 ≈ 4.8809649755 | 81.3494% |
 | Crit Damage% | 5038093/737280 ≈ 6.8333509657 | 85.4169% |
 
+## 6. Useful GS reaching the useful Bench at +15
+
+The Useful tab's Bench at +15 for a gear with n desired (useful) substats is
+`(5 + n) x Target/roll` (default target 152/25,
+see section 4); the general stage form is
+`Target/roll x (n + stage/3)`. The table below is the probability that a
+random Lv 85 Epic piece at +15, conditioned on having n desired substats,
+has desired GS at least that Bench.
+
+| Desired substats n | Bench at +15 (default target) | Raw % (exact) | + Mod gem at +15 % |
+|---:|---:|---:|---:|
+| 1 | 912/25 ≈ 36.48 GS | 0.097% | 1.92% |
+| 2 | 1064/25 ≈ 42.56 GS | 2.275% | 15.79% |
+| 3 | 1216/25 ≈ 48.64 GS | 14.339% | 26.85% |
+| 4 | 1368/25 ≈ 54.72 GS | 50.856% | 65.26% |
+
+Raw probabilities are exact enumerations over substat kinds, enhancement
+allocations and roll values (see the model note in `tools/calculations.py`).
+The mod-gem column is a Monte Carlo estimate (2,000,000 gears, seed 7;
+standard errors <= 0.3 percentage points): the best useful Greater
+conversion (Any-stat target, source base-roll only) applied to the finished
++15 gear, with the Bench fixed by the pre-conversion n. A mod gem used at
++0 before enhancing is not modelled. At n = 4 the Bench coincides with
+the raw +15 Bench of section 4.
+

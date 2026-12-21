@@ -590,30 +590,20 @@
     }, 0);
   }
 
-  // Average reforge gain per substat (Lv 85): total average reforge gain
-  // 854029/71680 spread over 4 substats. See CALCULATIONS.md section 2.
-  const AVG_REFORGE_PER_SUBSTAT_NUM = 854029;
-  const AVG_REFORGE_PER_SUBSTAT_DEN = 286720;
-
   // Useful Bench depends on n, the number of useful lines on the gear,
   // instead of the full 9 rolls: Target/roll x (n + stage/3) counts the n
-  // base rolls plus the enhancement rolls up to the stage, and each of the
-  // (4 - n) undesired substats contributes its average reforge gain. At
-  // +15 this is Target/roll x (5 + n) + (4 - n) x 2.9786... GS, coinciding
-  // with the raw Bench rolls x Target/roll at n = 4 purely through the
-  // formula, not by construction.
+  // base rolls plus the enhancement rolls up to the stage. At +15 this is
+  // Target/roll x (5 + n) GS (36.48 / 42.56 / 48.64 / 54.72 at the default
+  // 6.08 for n = 1-4), coinciding with the raw Bench at n = 4.
   function usefulBenchmark(profile, perRoll, stage, usefulLines) {
     const target = resolvePerRoll(profile, perRoll);
     const n = Math.max(0, Math.min(4, Number(usefulLines) || 0));
     const fraction = parsePerRollFraction(perRoll);
     const thirds = 3 * n + Number(stage); // useful rolls in thirds: n + stage/3
-    let targetPart;
     if (fraction && Number.isSafeInteger(thirds * fraction.num)) {
-      targetPart = (thirds * fraction.num) / (3 * fraction.den);
-    } else {
-      targetPart = (thirds / 3) * target;
+      return (thirds * fraction.num) / (3 * fraction.den);
     }
-    return targetPart + (4 - n) * (AVG_REFORGE_PER_SUBSTAT_NUM / AVG_REFORGE_PER_SUBSTAT_DEN);
+    return (thirds / 3) * target;
   }
 
   // Useful reachability: the Bench is the n-dependent useful bench above

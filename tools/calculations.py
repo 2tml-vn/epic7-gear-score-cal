@@ -7,7 +7,9 @@ app's GS scoring (the Lv 85 formula applied to both levels):
 - the average reforge gain for a +15 Lv 85 piece and its per-roll spread,
 - the automatically derived Lv 88 target per roll,
 - default benchmarks, and a cheat-sheet for the same scenario expressed on
-  the GS / normalized / old 10-point scales.
+  the GS / normalized / old 10-point scales,
+- the probability that a random +15 piece's desired (useful) GS reaches the
+  Useful tab's n-dependent Bench, raw and with a Greater mod gem at +15.
 
 Constants mirror ``web/calc.js`` (GS weights, roll ranges, default targets)
 and the reforge gain table (fixed gain per substat by enhancement rolls
@@ -27,7 +29,7 @@ import argparse
 import itertools
 import sys
 from fractions import Fraction
-from math import comb
+from math import comb, factorial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -150,6 +152,109 @@ def reforge_per_roll():
     expected = expected_reforge_points()
     total = sum(COUNTS[k] * expected[k] for k in COUNTS) / 8 * 4
     return total / 9
+
+
+# --- Useful-substat probabilities (section 6) -------------------------------
+# Model: a Lv 85 Epic piece has 4 distinct scoring substats drawn from the
+# 8 kinds (5 percentage kinds + SPD + Crit Chance + Crit Damage); the unit's
+# desired set is averaged over all 4-kind sets, conditioned on n of the
+# gear's lines being desired. The 5 enhancement rolls land uniformly on the
+# 4 lines; roll values are uniform in the Lv 85 ranges (SPD 2-4, rare 5
+# excluded). Raw probabilities below are exact enumerations over kind
+# subsets, enhancement allocations and roll values (GS scaled by 35 to
+# integers). The mod-gem column is a Monte Carlo estimate (2,000,000 gears,
+# seed 7): the best useful Greater conversion applied to the finished +15
+# gear (source base-roll only, Any-stat target, threshold fixed by the
+# pre-conversion n); standard errors are <= 0.3 percentage points.
+_USEFUL_MOD_PCT = ["1.92", "15.79", "26.85", "65.26"]  # n = 1..4, Monte Carlo
+_LINE_DISTS = None
+
+
+def _scaled_roll_values(category):
+    """Lv 85 single-roll GS values scaled by 35 (integers)."""
+    if category == "pct":
+        return [35 * v for v in range(4, 9)]
+    if category == "spd":
+        return [70 * v for v in range(2, 5)]
+    if category == "cc":
+        return [56 * v for v in range(3, 6)]
+    return [40 * v for v in range(4, 8)]  # cd
+
+
+def _line_distributions():
+    global _LINE_DISTS
+    if _LINE_DISTS is not None:
+        return _LINE_DISTS
+    dists = {}
+    for category in ("pct", "spd", "cc", "cd"):
+        values = _scaled_roll_values(category)
+        current = {0: Fraction(1)}
+        for rolls in range(1, 7):
+            nxt = {}
+            for total, prob in current.items():
+                for value in values:
+                    nxt[total + value] = nxt.get(total + value, Fraction(0)) + prob / len(values)
+            dists[(category, rolls)] = dict(nxt)
+            current = nxt
+    _LINE_DISTS = dists
+    return dists
+
+
+def _count_vectors(parts, total):
+    if parts == 1:
+        yield [total]
+        return
+    for first in range(total + 1):
+        for rest in _count_vectors(parts - 1, total - first):
+            yield [first] + rest
+
+
+def _prob_sum_at_least(dists, threshold_scaled):
+    current = {0: Fraction(1)}
+    for dist in dists:
+        nxt = {}
+        for total, prob in current.items():
+            for value, q in dist.items():
+                nxt[total + value] = nxt.get(total + value, Fraction(0)) + prob * q
+        current = nxt
+    return sum(p for total, p in current.items() if total >= threshold_scaled)
+
+
+def exact_useful_probability(n_desired, threshold):
+    """Exact P(desired GS >= threshold at +15 | n_desired desired lines)."""
+    dists = _line_distributions()
+    scaled = threshold * 35
+    threshold_scaled = -(-scaled.numerator // scaled.denominator)
+    total = Fraction(0)
+    # Desired-line kinds: a uniform n-subset of the 8 labelled kinds, grouped
+    # by category counts (a pct kinds chosen from the 5 distinct pct kinds).
+    for n_pct in range(max(0, n_desired - 3), min(5, n_desired) + 1):
+        for n_spd in (0, 1):
+            for n_cc in (0, 1):
+                for n_cd in (0, 1):
+                    if n_pct + n_spd + n_cc + n_cd != n_desired:
+                        continue
+                    categories = (["pct"] * n_pct + ["spd"] * n_spd +
+                                  ["cc"] * n_cc + ["cd"] * n_cd)
+                    subset_weight = Fraction(comb(5, n_pct), comb(8, n_desired))
+                    for hits in range(6):
+                        p_hits = (Fraction(comb(5, hits)) * Fraction(n_desired, 4) ** hits *
+                                  Fraction(4 - n_desired, 4) ** (5 - hits))
+                        if not p_hits:
+                            continue
+                        conditional = Fraction(0)
+                        for vec in _count_vectors(n_desired, hits):
+                            weight = Fraction(factorial(hits))
+                            for count in vec:
+                                weight /= factorial(count)
+                            weight *= Fraction(1, n_desired ** hits)
+                            conditional += weight * _prob_sum_at_least(
+                                [dists[(categories[i], 1 + vec[i])]
+                                 for i in range(n_desired)],
+                                threshold_scaled,
+                            )
+                        total += subset_weight * p_hits * conditional
+    return total
 
 
 def build_document():
@@ -328,6 +433,39 @@ def build_document():
         raw = scenario_x_gs / WEIGHTS[kind]
         add(f"| {LABELS[kind]} | {exact(raw)} | {pct(raw / RANGES[88][kind][1])} |")
     add("")
+    add("## 6. Useful GS reaching the useful Bench at +15")
+    add("")
+    add("The Useful tab's Bench at +15 for a gear with n desired (useful) substats is")
+    add(f"`(5 + n) x Target/roll` (default target {frac(DEFAULT_TARGET_85)},")
+    add("see section 4); the general stage form is")
+    add("`Target/roll x (n + stage/3)`. The table below is the probability that a")
+    add("random Lv 85 Epic piece at +15, conditioned on having n desired substats,")
+    add("has desired GS at least that Bench.")
+    add("")
+    add("| Desired substats n | Bench at +15 (default target) | Raw % (exact) | + Mod gem at +15 % |")
+    add("|---:|---:|---:|---:|")
+    useful_probs = []
+    for n_desired in range(1, 5):
+        bench = DEFAULT_TARGET_85 * (5 + n_desired)
+        prob = exact_useful_probability(n_desired, bench)
+        useful_probs.append(prob)
+        add(f"| {n_desired} | {frac(bench)} \u2248 {dec(bench, 2)} GS "
+            f"| {float(prob * 100):.3f}% | {_USEFUL_MOD_PCT[n_desired - 1]}% |")
+    add("")
+    add("Raw probabilities are exact enumerations over substat kinds, enhancement")
+    add("allocations and roll values (see the model note in `tools/calculations.py`).")
+    add("The mod-gem column is a Monte Carlo estimate (2,000,000 gears, seed 7;")
+    add("standard errors <= 0.3 percentage points): the best useful Greater")
+    add("conversion (Any-stat target, source base-roll only) applied to the finished")
+    add("+15 gear, with the Bench fixed by the pre-conversion n. A mod gem used at")
+    add("+0 before enhancing is not modelled. At n = 4 the Bench coincides with")
+    add("the raw +15 Bench of section 4.")
+    add("")
+    assert [DEFAULT_TARGET_85 * (5 + n) for n in range(1, 5)] == [
+        Fraction(912, 25), Fraction(1064, 25), Fraction(1216, 25), Fraction(1368, 25)]
+    assert all(Fraction(0) < p < 1 for p in useful_probs)
+    assert useful_probs == sorted(useful_probs)
+    assert [round(float(p * 100), 3) for p in useful_probs] == [0.097, 2.275, 14.339, 50.856]
     return "\n".join(lines) + "\n"
 
 

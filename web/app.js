@@ -888,13 +888,13 @@
       .join("");
     const remaining = totalRolls(profile) - rollsAt(profile, displayStage);
     if (!occupied.length) {
-      els.usefulReachNote.textContent = "Fill at least one slot (Calculator tab) to calculate useful reachability. The useful Bench is Target / roll × (useful lines + stage/3) + (4 − useful lines) × 2.98 average reforge gain per substat.";
+      els.usefulReachNote.textContent = "Fill at least one slot (Calculator tab) to calculate useful reachability. The useful Bench is Target / roll × (useful lines + stage/3).";
     } else if (remaining <= 0) {
-      els.usefulReachNote.textContent = "This gear is at +15; no further upgrades remain. Useful Bench = Target / roll × (5 + useful lines) + (4 − useful lines) × 2.98.";
+      els.usefulReachNote.textContent = "This gear is at +15; no further upgrades remain. Useful Bench = Target / roll × (5 + useful lines).";
     } else if (canGain) {
-      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3) + (4 − useful lines) × 2.98 (average reforge gain per substat). Best-case useful GS = current useful GS + " + fmt(profile.maxRollPoints) + " pts per remaining roll (" + remaining + " to +15), assuming every remaining roll lands on a useful substat at maximum value.";
+      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3). Best-case useful GS = current useful GS + " + fmt(profile.maxRollPoints) + " pts per remaining roll (" + remaining + " to +15), assuming every remaining roll lands on a useful substat at maximum value.";
     } else {
-      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3) + (4 − useful lines) × 2.98. No remaining enhancement roll can add useful GS (no useful % line present, or only a Fine flat is useful), so useful best case stays at the current useful GS.";
+      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3). No remaining enhancement roll can add useful GS (no useful % line present, or only a Fine flat is useful), so useful best case stays at the current useful GS.";
     }
     renderUsefulModGem(profile, data, displayStage, unit);
   }
