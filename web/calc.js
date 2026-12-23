@@ -1216,15 +1216,32 @@
   // allows only same-stat conversions (reroll and flat->Fine), "any" allows
   // all categories, "off" allows none. Each result carries the projected
   // useful score and whether remaining rolls could still gain useful points
-  // after that conversion.
-  function usefulModConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats) {
+  // after that conversion. With absentTargetsUseful, absent stats/flats count
+  // as useful targets (the Mod gem tab: a newly modded-in line can be marked
+  // useful), while the current score still uses only the marked set.
+  function usefulModConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats, absentTargetsUseful) {
     if (!profile || profile.level !== 85 || !mode || mode === "off") return [];
-    const useful = normalizeUsefulStats(usefulStats);
+    let useful = normalizeUsefulStats(usefulStats);
     const values = stats || {};
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
     const flatPoints = profile.maxRollPoints;
     const currentUseful = computeUsefulScore(profile, values, plusThree, flatValues, flatAdded, useful).total;
+    if (absentTargetsUseful) {
+      const extended = useful.slice();
+      STATS.forEach(function (stat) {
+        const id = "pct:" + stat.key;
+        if (Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0 &&
+            extended.indexOf(id) === -1) extended.push(id);
+      });
+      FLAT_STAT_KEYS.forEach(function (key) {
+        const id = "flat:" + key;
+        if (!(flatValues[key] && flatValues[key].present) && extended.indexOf(id) === -1) {
+          extended.push(id);
+        }
+      });
+      useful = extended;
+    }
 
     const pctSources = STATS.filter(function (stat) {
       const rolls = Array.isArray((plusThree || {})[stat.key]) ? plusThree[stat.key] : [];
@@ -1418,8 +1435,8 @@
 
   // Overall best useful conversion across categories (highest useful
   // delta), or null when no conversion is possible in the given mode.
-  function bestUsefulModConversion(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats) {
-    const conversions = usefulModConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats);
+  function bestUsefulModConversion(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats, absentTargetsUseful) {
+    const conversions = usefulModConversions(profile, stats, plusThree, flats, flatRolls, remainingRolls, mode, usefulStats, absentTargetsUseful);
     if (!conversions.length) return null;
     return conversions.reduce(function (best, conv) {
       return !best || conv.usefulDelta > best.usefulDelta + 1e-9 ? conv : best;

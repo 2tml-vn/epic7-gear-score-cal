@@ -1029,7 +1029,7 @@
     // the live panel scores the best conversion by useful points instead.
     if (usefulMode && profile.level === 85 && usefulCalc) {
       const best = state.modGemMode !== "off" && (hasStats || flatCount > 0)
-        ? bestUsefulModConversion(profile, data.stats, data.plusThree, data.flats, data.flatRolls, remaining, state.modGemMode, markedStats)
+        ? bestUsefulModConversion(profile, data.stats, data.plusThree, data.flats, data.flatRolls, remaining, state.modGemMode, markedStats, true)
         : null;
       let uReason = null;
       if (state.modGemMode === "off") uReason = "Gem is Off \u2014 choose Same stat or Any stat to project a useful conversion.";
@@ -1156,7 +1156,7 @@
       }
       const usefulConversions = usefulModConversions(
         profile, data.stats, data.plusThree, data.flats, data.flatRolls,
-        remaining, state.modGemMode, markedStats
+        remaining, state.modGemMode, markedStats, true
       );
       if (!usefulConversions.length) {
         container.innerHTML =
