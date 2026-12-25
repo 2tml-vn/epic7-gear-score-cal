@@ -1205,7 +1205,7 @@
       });
       if (conv.flatBonusAdded) {
         parts.push({
-          label: conv.key === "flatToFine" || conv.key === "pctToPctFineFlat" ? "mod: flat marked Fine" : "mod: fine flat added",
+          label: conv.key === "flatToFine" || conv.key === "pctToPctFineFlat" || conv.key === "flatToPctFineFlat" ? "mod: flat marked Fine" : "mod: fine flat added",
           points: conv.flatBonusAdded,
         });
       }

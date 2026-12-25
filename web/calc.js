@@ -1015,7 +1015,7 @@
     });
   }
 
-  // The five conversion categories offered in the Mod gem tab. Each source
+  // The six conversion categories offered in the Mod gem tab. Each source
   // must still be at one base roll. A flat contributes the maximum points of
   // a percentage roll to the gear score, so conversions that add, remove or
   // mark a flat express that effect as a score delta.
@@ -1121,6 +1121,44 @@
       });
     }
 
+    // A flat becomes a scoring stat while another unmarked flat on the gear
+    // is also marked Fine: the new stat's points are gained, a marked
+    // source flat's bonus is removed, and the other flat's base roll newly
+    // counts. The other flat may carry added rolls; they count for nothing
+    // either way. Best over source x empty target x other flat.
+    if (flatSources.length && emptyStats.length) {
+      let best = null;
+      flatSources.forEach(function (source) {
+        const sourceBonus = source.category === "none" ? 0 : flatPoints;
+        emptyStats.forEach(function (target) {
+          unmarkedFlatsAnyRolls.forEach(function (other) {
+            if (other.key === source.key) return;
+            const delta = target.points - sourceBonus + flatPoints;
+            if (best && delta <= best.delta + 1e-9) return;
+            best = { source: source, target: target, other: other, delta: delta, sourceBonus: sourceBonus };
+          });
+        });
+      });
+      if (best) {
+        out.push({
+          key: "flatToPctFineFlat",
+          label: "Flat stat → % + Flat → Fine flat stat",
+          sourceLabel: best.source.label,
+          targetLabel: best.target.label,
+          scoreDelta: best.delta,
+          benchDelta: 0,
+          bestCaseBonus: 0,
+          sourceFlatKey: best.source.key,
+          flatBonusRemoved: best.sourceBonus,
+          flatBonusAdded: flatPoints,
+          detail: (best.sourceBonus
+            ? "Score −" + fmt(best.sourceBonus) + " (flat bonus removed) · "
+            : "") + "+" + fmt(best.target.points) + " pts (flat → %) · +" + fmt(flatPoints) +
+            " (" + best.other.label + " marked Fine)",
+        });
+      }
+    }
+
     // A scoring stat becomes a Fine flat: the source's points disappear and
     // the new flat's base roll adds its maximum roll value to the score.
     if (pctSources.length && absentFlats.length) {
@@ -1209,7 +1247,7 @@
     return out;
   }
 
-  // Useful-scored counterpart of modConversions: the same five categories and
+  // Useful-scored counterpart of modConversions: the same six categories and
   // eligibility rules, but each conversion is chosen to maximise the change
   // in useful points (useful after - useful before on the affected lines),
   // which can differ from the raw-score best. Mode is honoured here: "same"
@@ -1339,6 +1377,39 @@
         modFlats[best.source.key].present = false;
         modStats[best.target.key] = "1";
       }));
+    }
+
+    // Flat -> % plus marking another unmarked flat Fine (Any only): best
+    // useful delta over source x empty target x other unmarked flat.
+    if (isAny && flatSources.length && emptyStats.length && unmarkedAnyRolls.length) {
+      let bestCombo = null;
+      flatSources.forEach(function (source) {
+        emptyStats.forEach(function (target) {
+          unmarkedAnyRolls.forEach(function (otherKey) {
+            if (otherKey === source.key) return;
+            const usefulDelta = target.usefulPoints - source.usefulPoints +
+              (isUsefulStat(useful, "flat", otherKey) ? flatPoints : 0);
+            const rawDelta = target.points - source.points + flatPoints;
+            if (!bestCombo || usefulDelta > bestCombo.usefulDelta + 1e-9 ||
+                (Math.abs(usefulDelta - bestCombo.usefulDelta) <= 1e-9 && rawDelta > bestCombo.rawDelta + 1e-9)) {
+              bestCombo = { source: source, target: target, otherKey: otherKey, usefulDelta: usefulDelta, rawDelta: rawDelta };
+            }
+          });
+        });
+      });
+      if (bestCombo) {
+        const b = bestCombo;
+        out.push(finish({
+          key: "flatToPctFineFlat", label: "Flat stat \u2192 % + Flat \u2192 Fine flat stat",
+          sourceLabel: b.source.label, targetLabel: b.target.label,
+          usefulDelta: b.usefulDelta,
+          detail: "Useful " + (b.usefulDelta >= 0 ? "+" : "") + fmt(b.usefulDelta) + " pts (" + b.source.label + " \u2192 " + b.target.label + "; " + FLAT_LABELS[b.otherKey] + " marked Fine)",
+        }, function (modStats, modFlats) {
+          modFlats[b.source.key].present = false;
+          modStats[b.target.key] = "1";
+          modFlats[b.otherKey] = Object.assign({}, modFlats[b.otherKey], { present: true, category: "fine" });
+        }));
+      }
     }
 
     // % -> Fine flat (Any only): a useful absent flat is preferred as the

@@ -91,10 +91,11 @@ Every substat on the gear can be the **source** — percentage stats and flat AT
 The tab does its own **live calculation at the gear's current enhancement stage**: gear score (including flat bonus), remaining rolls, eligible sources, the best score conversion (`source pts → target pts = +gain`) and `current score + gain = projected score`. A flat conversion is shown alongside it: a mod target becomes a **Fine flat stat**, adding **8 gear score points** even when another flat is already present (e.g. `Gear score 54.72 → 62.72 after mod`). An **unmarked flat → Fine flat** conversion is shown the same way — the flat stays, but its base roll now adds 8 points. Reachability on the Calculator tab stays raw, so these gem results are shown only here. Beside the calculation, the tab shows one **benchmark reachability table per conversion type that is actually possible** for the current gear and stage:
 
 1. **Flat stat → %** — the flat is removed, so its 8-point score bonus is lost when the converted flat is marked Good or Fine (a marked source is preferred; an unmarked one has no bonus to lose); the new stat's max points are added instead.
-2. **% → Fine flat stat** — a Fine flat is added, so gear score gains 8 points; the source's weighted stat points are removed.
-3. **% → %** (or flat → flat) — only positive score gains are shown (flat → flat has no gain and is omitted).
-4. **% → % + Flat → Fine flat stat** — the best % → % gain (including a same-stat reroll) plus 8 points when the gear also has an **unmarked** flat (with or without added rolls), which is marked Fine in the process; only its base roll newly counts, so the delta is still +8. Requires both a positive % → % gain and such a flat.
-5. **Flat stat → Fine flat stat** — an **unmarked** flat at its base roll is re-marked Fine; gear score gains 8 points for the newly counted base roll. A flat already marked Good or Fine cannot be a source for this conversion.
+2. **Flat stat → % + Flat → Fine flat stat** — the best Flat → % gain plus 8 points when the gear also has **another unmarked** flat (with or without added rolls), which is marked Fine in the process; the converted flat's own 8-point bonus is still removed when it is marked Good or Fine. Requires an empty % target, a base-roll flat source, and such a second flat.
+3. **% → Fine flat stat** — a Fine flat is added, so gear score gains 8 points; the source's weighted stat points are removed.
+4. **% → %** (or flat → flat) — only positive score gains are shown (flat → flat has no gain and is omitted).
+5. **% → % + Flat → Fine flat stat** — the best % → % gain (including a same-stat reroll) plus 8 points when the gear also has an **unmarked** flat (with or without added rolls), which is marked Fine in the process; only its base roll newly counts, so the delta is still +8. Requires both a positive % → % gain and such a flat.
+6. **Flat stat → Fine flat stat** — an **unmarked** flat at its base roll is re-marked Fine; gear score gains 8 points for the newly counted base roll. A flat already marked Good or Fine cannot be a source for this conversion.
 
 Each table uses the same Stage / Rolls / Bench / Best case / Result columns as the Calculator tab, with its own conversion flow and note. The Calculator tab remains raw — these conversion tables are shown only here.
 
@@ -104,6 +105,7 @@ projected score = current gear score + gem points (flat bonus included in curren
 flat conversion = +8 gear score for a mod-added Fine flat, minus the source's weighted points
 fine conversion = +8 gear score for an unmarked flat re-marked Fine
 % → % + fine  = best % → % gain + 8 gear score for an unmarked flat re-marked Fine
+flat → % + fine = best (new % points − source flat bonus) + 8 gear score for another unmarked flat re-marked Fine
 ```
 
 All calculations use full precision — scoring weights are exact fractions (`8/5`, `8/7`, `10/9`, `5/3`, `5/4`) — and rounding happens only when numbers are displayed.
