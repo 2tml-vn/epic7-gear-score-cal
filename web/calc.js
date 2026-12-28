@@ -480,7 +480,12 @@
         name = name + " (" + n + ")";
       }
       usedNames[name.toLowerCase()] = true;
-      out.push({ id: id, name: name, usefulStats: normalizeUsefulStats(entry.usefulStats) });
+      out.push({
+        id: id,
+        name: name,
+        usefulStats: normalizeUsefulStats(entry.usefulStats),
+        prio: normalizePrioConfig(entry.prio),
+      });
     });
     return out;
   }
@@ -649,6 +654,239 @@
         : (reachable ? "reachable" : "unreachable");
       return { stage: stage, rolls: rolls, benchmark: benchmark, bestCase: bestCase, remaining: remaining, state: state, reachable: reachable };
     });
+  }
+
+  // ---------- Fribbels prio ----------
+  // Replication of Fribbels' Substat Priority score (its priorityFilter.js):
+  // each stat contributes (# of max rolls) x (user weight -1..3), summed per
+  // piece and rounded; a build's prio is the sum of its 6 pieces' rounded
+  // scores. Max-roll denominators are fixed (8/4/5/7) at both gear levels and
+  // set bonuses never count. Flat ATK/HP/DEF (substats and mains) are
+  // converted to %-of-base rolls using the target hero's base stats. The
+  // enhancement view uses substats only (includeMain false); the Fribbels
+  // roster view includes the main stat exactly like Fribbels does.
+  const PRIO_KEYS = Object.freeze(["atk", "hp", "def", "spd", "cc", "cd", "eff", "er"]);
+  const PRIO_DENOM = Object.freeze({ atk: 8, hp: 8, def: 8, spd: 4, cc: 5, cd: 7, eff: 8, er: 8 });
+  const PRIO_FLAT_BASE = Object.freeze({ atk: "atk", hp: "hp", def: "def" });
+  // Fribbels stat type names for mains / substats, keyed by prio key.
+  const PRIO_PCT_TYPE = Object.freeze({
+    atk: "AttackPercent", hp: "HealthPercent", def: "DefensePercent",
+    eff: "EffectivenessPercent", er: "EffectResistancePercent",
+    spd: "Speed", cc: "CriticalHitChancePercent", cd: "CriticalHitDamagePercent",
+  });
+  const PRIO_FLAT_TYPE = Object.freeze({ atk: "Attack", hp: "Health", def: "Defense" });
+  // Fribbels optimizationRequest field per prio key.
+  const PRIO_REQUEST_FIELD = Object.freeze({
+    atk: "inputAtkPriority", hp: "inputHpPriority", def: "inputDefPriority",
+    spd: "inputSpdPriority", cc: "inputCrPriority", cd: "inputCdPriority",
+    eff: "inputEffPriority", er: "inputResPriority",
+  });
+
+  function normalizePrioWeight(value) {
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-1, Math.min(3, n));
+  }
+
+  // A unit's optional prio config: { weights: {key: -1..3}, base: {atk,hp,def},
+  // predictReforges, sourceName }. Null when absent/incomplete (feature off),
+  // so saves from before prio existed load unchanged.
+  function normalizePrioConfig(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const base = raw.base && typeof raw.base === "object" ? raw.base : {};
+    const baseOut = {};
+    for (const key of ["atk", "hp", "def"]) {
+      const n = Number(base[key]);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      baseOut[key] = n;
+    }
+    const weights = {};
+    const rawWeights = raw.weights && typeof raw.weights === "object" ? raw.weights : {};
+    PRIO_KEYS.forEach(function (key) { weights[key] = normalizePrioWeight(rawWeights[key]); });
+    return {
+      weights: weights,
+      base: baseOut,
+      predictReforges: Boolean(raw.predictReforges),
+      sourceName: typeof raw.sourceName === "string" && raw.sourceName.trim() ? raw.sourceName.trim() : null,
+    };
+  }
+
+  // input: { pct: {atk,hp,def,eff,er,spd,cc,cd}, flat: {atk,hp,def},
+  //          main: { type: FribbelsType, value } | null }
+  // weights/base use app prio keys. options.includeMain adds the main stat.
+  function computePrio(input, baseStats, weights, options) {
+    const pct = (input && input.pct) || {};
+    const flat = (input && input.flat) || {};
+    const main = options && options.includeMain ? (input && input.main) || null : null;
+    const mainPct = function (key) {
+      return main && main.type === PRIO_PCT_TYPE[key] ? parseValue(main.value) : 0;
+    };
+    const mainFlat = function (key) {
+      return main && main.type === PRIO_FLAT_TYPE[key] ? parseValue(main.value) : 0;
+    };
+    const rolls = {};
+    PRIO_KEYS.forEach(function (key) {
+      let value = parseValue(pct[key]) + mainPct(key);
+      if (Object.prototype.hasOwnProperty.call(PRIO_FLAT_BASE, key)) {
+        const base = Number(baseStats && baseStats[PRIO_FLAT_BASE[key]]);
+        const flatTotal = parseValue(flat[key]) + mainFlat(key);
+        if (Number.isFinite(base) && base > 0) value += (flatTotal / base) * 100;
+      }
+      rolls[key] = value / PRIO_DENOM[key];
+    });
+    const contributions = {};
+    let score = 0;
+    PRIO_KEYS.forEach(function (key) {
+      contributions[key] = rolls[key] * normalizePrioWeight(weights && weights[key]);
+      score += contributions[key];
+    });
+    return { rolls: rolls, contributions: contributions, score: score, priority: Math.round(score) };
+  }
+
+  // Prios input from a Fribbels-shaped item (augmented or reforged stats).
+  function prioInputFromFribbelsItem(item, useReforged) {
+    const stats = (useReforged ? item && item.reforgedStats : item && item.augmentedStats) || null;
+    const pct = {};
+    const flat = {};
+    PRIO_KEYS.forEach(function (key) { pct[key] = 0; });
+    FLAT_STAT_KEYS.forEach(function (key) { flat[key] = 0; });
+    if (stats) {
+      PRIO_KEYS.forEach(function (key) {
+        const v = stats[PRIO_PCT_TYPE[key]];
+        if (Number.isFinite(Number(v))) pct[key] = Number(v);
+      });
+      FLAT_STAT_KEYS.forEach(function (key) {
+        const v = stats[PRIO_FLAT_TYPE[key]];
+        if (Number.isFinite(Number(v))) flat[key] = Number(v);
+      });
+      return {
+        pct: pct,
+        flat: flat,
+        main: { type: stats.mainType || (item.main && item.main.type) || "", value: stats.mainValue != null ? stats.mainValue : item.main && item.main.value },
+      };
+    }
+    // Fallback: rebuild from main/substats arrays.
+    if (item && item.main) {
+      PRIO_KEYS.forEach(function (key) {
+        (item.substats || []).forEach(function (sub) {
+          if (sub.type === PRIO_PCT_TYPE[key]) pct[key] = Number(sub.value) || 0;
+        });
+      });
+      FLAT_STAT_KEYS.forEach(function (key) {
+        (item.substats || []).forEach(function (sub) {
+          if (sub.type === PRIO_FLAT_TYPE[key]) flat[key] = Number(sub.value) || 0;
+        });
+      });
+      return { pct: pct, flat: flat, main: { type: item.main.type, value: item.main.value } };
+    }
+    return { pct: pct, flat: flat, main: null };
+  }
+
+  // Prio config (weights + base) carried by a Fribbels hero record.
+  function prioConfigFromFribbelsHero(hero) {
+    const req = (hero && hero.optimizationRequest) || {};
+    const weights = {};
+    PRIO_KEYS.forEach(function (key) { weights[key] = normalizePrioWeight(req[PRIO_REQUEST_FIELD[key]]); });
+    const baseStats = (hero && hero.baseStats) || {};
+    const base = {
+      atk: Number(req.atk != null ? req.atk : baseStats.atk),
+      hp: Number(req.hp != null ? req.hp : baseStats.hp),
+      def: Number(req.def != null ? req.def : baseStats.def),
+    };
+    if (!base.atk || !base.hp || !base.def) return null;
+    return {
+      weights: weights,
+      base: base,
+      predictReforges: Boolean(req.inputPredictReforges),
+      sourceName: hero && hero.name ? String(hero.name) : null,
+    };
+  }
+
+  // Fribbels-faithful build prio for one hero record: main stat included,
+  // each piece rounded then summed (sets never count).
+  function prioBuildForHero(hero) {
+    const config = prioConfigFromFribbelsHero(hero);
+    if (!config) return null;
+    const equipment = (hero && hero.equipment) || {};
+    const pieces = [];
+    let total = 0;
+    Object.keys(equipment).forEach(function (slot) {
+      const item = equipment[slot];
+      if (!item) return;
+      const result = computePrio(prioInputFromFribbelsItem(item, config.predictReforges), config.base, config.weights, { includeMain: true });
+      pieces.push({
+        slot: slot,
+        gear: item.gear || slot,
+        set: item.set || "",
+        mainType: item.main && item.main.type ? item.main.type : "",
+        mainValue: item.main ? item.main.value : null,
+        score: result.score,
+        priority: result.priority,
+        rolls: result.rolls,
+        contributions: result.contributions,
+        id: item.id != null ? String(item.id) : "",
+      });
+      total += result.priority;
+    });
+    return { config: config, pieces: pieces, total: total };
+  }
+
+  // Prios input from the gear being built in the Calculator (substats only).
+  // Flat numeric values are estimates (app flats carry no value): the
+  // per-roll suggestion times the flat's total roll count.
+  function prioInputFromGear(profile, data, flatValues) {
+    const pct = effectiveStats(data.stats, data.plusThree);
+    const flat = { atk: 0, hp: 0, def: 0 };
+    FLAT_STAT_KEYS.forEach(function (key) {
+      const extra = flatValues && Number(flatValues[key]);
+      if (Number.isFinite(extra) && extra > 0) {
+        flat[key] = extra;
+        return;
+      }
+      const slot = (data.slots || []).find(function (s) { return s.kind === "flat" && s.key === key; });
+      if (slot) {
+        const rolls = 1 + (Array.isArray(slot.rolls) ? slot.rolls.length : 0);
+        flat[key] = fribbelsFlatSuggestion(profile.level, key, rolls);
+      }
+    });
+    return { pct: pct, flat: flat, main: null };
+  }
+
+  // Best prio gain from one remaining enhancement roll, which must land on an
+  // occupied substat line at maximum value (as in-game). Returns 0 when the
+  // gear has no slots yet.
+  function prioBestRollGain(profile, data, prioConfig) {
+    if (!profile || !data || !prioConfig) return 0;
+    let best = null;
+    (data.slots || []).forEach(function (slot) {
+      if (!slot.kind) return;
+      let gain;
+      if (slot.kind === "flat") {
+        const perRoll = fribbelsFlatSuggestion(profile.level, slot.key, 1);
+        gain = ((perRoll / prioConfig.base[slot.key]) * 100 / 8) * normalizePrioWeight(prioConfig.weights[slot.key]);
+      } else {
+        const stat = STATS.find(function (s) { return s.key === slot.key; });
+        const range = stat && ROLL_RANGES[profile.key] && ROLL_RANGES[profile.key][stat.kind];
+        if (!range) return;
+        gain = (range.max / PRIO_DENOM[slot.key]) * normalizePrioWeight(prioConfig.weights[slot.key]);
+      }
+      if (best == null || gain > best) best = gain;
+    });
+    return best == null ? 0 : best;
+  }
+
+  // Live (subs-only) prio for the gear being built plus its best-case
+  // projection to +15. current is a computePrio result for the same gear.
+  function prioProjection(profile, data, prioConfig, current, displayStage) {
+    const remaining = Math.max(0, totalRolls(profile) - rollsAt(profile, displayStage));
+    const perRollGain = prioBestRollGain(profile, data, prioConfig);
+    const projectedScore = current.score + remaining * perRollGain;
+    return {
+      remaining: remaining,
+      perRollGain: perRollGain,
+      projectedScore: projectedScore,
+      projectedPriority: Math.round(projectedScore),
+    };
   }
 
   function normalizeFlatCount(flatCount) {
@@ -2062,6 +2300,17 @@
     normalizeUsefulStats: normalizeUsefulStats,
     normalizeUnits: normalizeUnits,
     getUnit: getUnit,
+    PRIO_KEYS: PRIO_KEYS,
+    PRIO_DENOM: PRIO_DENOM,
+    normalizePrioConfig: normalizePrioConfig,
+    normalizePrioWeight: normalizePrioWeight,
+    computePrio: computePrio,
+    prioInputFromFribbelsItem: prioInputFromFribbelsItem,
+    prioConfigFromFribbelsHero: prioConfigFromFribbelsHero,
+    prioBuildForHero: prioBuildForHero,
+    prioInputFromGear: prioInputFromGear,
+    prioBestRollGain: prioBestRollGain,
+    prioProjection: prioProjection,
     isUsefulStat: isUsefulStat,
     computeUsefulScore: computeUsefulScore,
     markedUsefulStats: markedUsefulStats,

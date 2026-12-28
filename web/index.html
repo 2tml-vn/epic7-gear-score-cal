@@ -35,6 +35,7 @@
       <nav class="sheet-tabs" role="tablist" aria-label="Sheets">
         <button class="sheet-tab is-active" type="button" data-view="calculator" role="tab" aria-selected="true">Calculator</button>
         <button class="sheet-tab" type="button" data-view="useful" role="tab" aria-selected="false">Useful</button>
+        <button class="sheet-tab" type="button" data-view="prio" role="tab" aria-selected="false">Prio</button>
         <button class="sheet-tab" type="button" data-view="modgem" role="tab" aria-selected="false">Mod gem</button>
         <button class="sheet-tab" type="button" data-view="benchmarks" role="tab" aria-selected="false">Benchmarks</button>
         <button class="sheet-tab" type="button" data-view="reference" role="tab" aria-selected="false">Reference</button>
@@ -167,6 +168,15 @@
                 </div>
                 <p class="hint" id="reach-note">Best-case = current score + max points for each remaining roll.</p>
               </section>
+
+              <section class="reach-panel sheet-panel">
+                <div class="panel-heading compact">
+                  <h2>Fribbels prio (subs only)</h2>
+                </div>
+                <div id="gear-prio-body" class="prio-panel-body">
+                  <p class="hint">Select a unit with a prio config (Useful tab → Edit unit) to see this gear's prio live while enhancing.</p>
+                </div>
+              </section>
             </div>
           </div>
         </section>
@@ -261,6 +271,42 @@
               <p class="hint">One Greater gem per gear, scored by useful points. Each conversion category below picks the source/target with the best useful delta for this unit, and its table uses the useful Bench for the post-conversion useful line count. This selector shares the Mod gem tab's setting.</p>
               <div id="useful-modgem-conversions" class="useful-modgem-conversions"></div>
             </div>
+          </div>
+        </section>
+
+        <section id="view-prio" class="sheet-view" aria-label="Fribbels prio" hidden>
+          <div class="view-heading">
+            <div>
+              <h2>Fribbels prio by hero</h2>
+              <p>Each hero's build prio is recomputed with Fribbels' own formula from live data: that hero's saved prio weights and base stats applied to her equipped gear (main stat included, sets never count). Fribbels itself only calculates prio transiently during an optimizer run, so Gear Sheet derives it from the same live inputs.</p>
+            </div>
+            <div class="prio-actions">
+              <button id="prio-refresh" class="button primary" type="button">Refresh from Fribbels</button>
+              <span id="prio-status" class="status-note" role="status">Not loaded yet — press Refresh (Fribbels must be running; falls back to fribbels_data.json).</span>
+            </div>
+          </div>
+          <div class="sheet-panel">
+            <div class="prio-search-row">
+              <label class="setup-label" for="prio-search">Hero</label>
+              <input id="prio-search" class="target-input" type="search" placeholder="Search heroes…" autocomplete="off" aria-label="Search heroes by name" />
+            </div>
+            <div class="table-wrap">
+              <table class="reach-table prio-table" id="prio-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Hero</th>
+                    <th scope="col">Build prio</th>
+                    <th scope="col">Weights (Atk/Hp/Def/Spd/Cr/Cd/Eff/Res)</th>
+                    <th scope="col">Base Atk/Hp/Def</th>
+                  </tr>
+                </thead>
+                <tbody id="prio-rows">
+                  <tr><td colspan="4" class="muted">No data yet. Press “Refresh from Fribbels”.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="prio-detail" class="prio-detail" hidden></div>
+            <p class="hint">Weights are Fribbels' Substat Priority sliders for that hero (−1…3). Build prio = sum of the six pieces' rounded prio scores. Click a hero for the per-piece breakdown. To score gear under construction per unit, give a unit a prio config on the Useful tab (Edit unit → Fribbels prio).</p>
           </div>
         </section>
 
@@ -406,6 +452,7 @@
                 <li><strong>Useful GS</strong> counts points only from useful substats. The <strong>useful Bench</strong> depends on n, the number of useful lines on the gear: <code>Target / roll × (n + stage/3)</code>. At +15 this is <code>Target / roll × (5 + n)</code> — 36.48 / 42.56 / 48.64 / 54.72 GS at the default 6.08 for n = 1–4. Useful best case assumes every remaining roll lands on a useful substat at maximum value, and cannot gain at all when no useful line is present (or only a Fine flat is useful).</li>
                 <li>Expected useful GS at +15 spreads the 5 enhancement rolls uniformly over the gear's occupied substats — with 4 substats that is 2.25 expected rolls per useful line, so enhancement rolls that miss useful lines add nothing to Useful GS.</li>
                 <li>Useful flats follow the existing Lv 85 Good/Fine rules and must themselves be marked useful; Lv 88 flats never count. Raw scoring on the Calculator tab is unaffected.</li>
+                <li><strong>Fribbels prio:</strong> a unit may carry a prio config (weights −1…3 per stat plus base ATK/HP/DEF, imported from Fribbels or typed in). The Calculator then shows the gear's subs-only prio live during enhancement plus a best-case +15 projection. Prio = Σ (stat ÷ max-roll denominator) × weight, rounded per piece; flat stats convert via the unit's base stats. Sets and (in this view) the main stat never count. The <strong>Prio</strong> tab lists every Fribbels hero's build prio, recomputed live from Fribbels' backend (main stat included, like Fribbels).</li>
                 <li>The Greater mod gem (Lv 85 only) is also projected per conversion category on the Useful tab, scored by useful delta — the change in useful points of the affected lines — with each table using the useful Bench for its post-conversion useful line count. Its Off/Same/Any selector shares the Mod gem tab's setting.</li>
               </ul>
             </article>
@@ -467,6 +514,37 @@
               <label><input type="checkbox" data-useful-stat="flat:atk" /> Flat ATK</label>
               <label><input type="checkbox" data-useful-stat="flat:hp" /> Flat HP</label>
               <label><input type="checkbox" data-useful-stat="flat:def" /> Flat DEF</label>
+            </div>
+          </fieldset>
+          <fieldset class="unit-stat-field">
+            <legend>Fribbels prio (optional)</legend>
+            <label class="prio-enable-row">
+              <input type="checkbox" id="unit-prio-enabled" /> Score gear with Fribbels prio for this unit
+            </label>
+            <div id="unit-prio-fields" hidden>
+              <div class="prio-import-row">
+                <select id="unit-prio-import" aria-label="Fribbels hero to import prio from"></select>
+                <button id="unit-prio-import-btn" class="button profile-action" type="button" title="Fill weights and base stats from the selected Fribbels hero (Refresh on the Prio tab first)">Import from Fribbels</button>
+              </div>
+              <p class="hint" id="unit-prio-source"></p>
+              <div class="unit-prio-base">
+                <label>Base ATK <input id="unit-prio-base-atk" type="number" min="1" step="1" aria-label="Base attack" /></label>
+                <label>Base HP <input id="unit-prio-base-hp" type="number" min="1" step="1" aria-label="Base health" /></label>
+                <label>Base DEF <input id="unit-prio-base-def" type="number" min="1" step="1" aria-label="Base defense" /></label>
+              </div>
+              <div class="unit-prio-weights">
+                <label>Atk <input type="number" min="-1" max="3" step="1" data-prio-weight="atk" aria-label="Attack prio weight" /></label>
+                <label>Hp <input type="number" min="-1" max="3" step="1" data-prio-weight="hp" aria-label="Health prio weight" /></label>
+                <label>Def <input type="number" min="-1" max="3" step="1" data-prio-weight="def" aria-label="Defense prio weight" /></label>
+                <label>Spd <input type="number" min="-1" max="3" step="1" data-prio-weight="spd" aria-label="Speed prio weight" /></label>
+                <label>Cr <input type="number" min="-1" max="3" step="1" data-prio-weight="cc" aria-label="Crit chance prio weight" /></label>
+                <label>Cd <input type="number" min="-1" max="3" step="1" data-prio-weight="cd" aria-label="Crit damage prio weight" /></label>
+                <label>Eff <input type="number" min="-1" max="3" step="1" data-prio-weight="eff" aria-label="Effectiveness prio weight" /></label>
+                <label>Res <input type="number" min="-1" max="3" step="1" data-prio-weight="er" aria-label="Effect resistance prio weight" /></label>
+              </div>
+              <label class="prio-enable-row">
+                <input type="checkbox" id="unit-prio-reforge" /> Predict reforges (use reforged stats for Fribbels-imported gear views)
+              </label>
             </div>
           </fieldset>
         </div>

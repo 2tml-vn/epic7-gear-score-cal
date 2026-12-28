@@ -52,6 +52,12 @@
     usefulModConversions,
     bestUsefulModConversion,
     usefulBenchmark,
+    PRIO_KEYS,
+    computePrio,
+    prioConfigFromFribbelsHero,
+    prioBuildForHero,
+    prioInputFromGear,
+    prioProjection,
     fmt,
     formatStage,
     FRIBBELS_GEAR_SLOTS,
@@ -167,6 +173,21 @@
     benchGrid: document.getElementById("bench-grid"),
     modgemConversions: document.getElementById("modgem-conversions"),
     flatNote: document.getElementById("flat-note"),
+    gearPrioBody: document.getElementById("gear-prio-body"),
+    prioRefresh: document.getElementById("prio-refresh"),
+    prioStatus: document.getElementById("prio-status"),
+    prioSearch: document.getElementById("prio-search"),
+    prioRows: document.getElementById("prio-rows"),
+    prioDetail: document.getElementById("prio-detail"),
+    unitPrioEnabled: document.getElementById("unit-prio-enabled"),
+    unitPrioFields: document.getElementById("unit-prio-fields"),
+    unitPrioImport: document.getElementById("unit-prio-import"),
+    unitPrioImportBtn: document.getElementById("unit-prio-import-btn"),
+    unitPrioSource: document.getElementById("unit-prio-source"),
+    unitPrioBaseAtk: document.getElementById("unit-prio-base-atk"),
+    unitPrioBaseHp: document.getElementById("unit-prio-base-hp"),
+    unitPrioBaseDef: document.getElementById("unit-prio-base-def"),
+    unitPrioReforge: document.getElementById("unit-prio-reforge"),
   };
 
   // The Calculator and Mod gem tabs each have an Add enhancement roll panel.
@@ -206,6 +227,14 @@
   let unitSelectSignature = "";
   let unitDialogMode = "new";
   let unitDialogTargetId = null;
+  let unitPrioSourceName = null;
+  // Fribbels roster cache for the Prio tab (never persisted): heroes/items as
+  // last fetched live from Fribbels (or the fribbels_data.json fallback).
+  let fribbelsLiveData = null;
+  let fribbelsLiveSource = "";
+  let fribbelsLiveAt = null;
+  let prioSelectedHeroId = null;
+  let prioRenderSig = "";
 
   function currentProfile() {
     return getProfile(state.level);
@@ -803,7 +832,7 @@
   function renderUnitControls() {
     const unit = activeUnit();
     const sig = state.units
-      .map(function (u) { return u.id + ":" + u.name + ":" + u.usefulStats.join(","); })
+      .map(function (u) { return u.id + ":" + u.name + ":" + u.usefulStats.join(",") + ":" + (u.prio ? "prio" : ""); })
       .join("|");
     if (els.unitSelect) {
       if (sig !== unitSelectSignature) {
@@ -822,7 +851,7 @@
     els.unitDelete.disabled = !hasUnit;
     els.unitDelete.title = hasUnit ? "Delete the active unit" : "";
     els.unitChip.hidden = !hasUnit;
-    if (hasUnit) els.unitChip.textContent = unit.name + " · " + unit.usefulStats.length + " useful";
+    if (hasUnit) els.unitChip.textContent = unit.name + " · " + unit.usefulStats.length + " useful" + (unit.prio ? " · prio" : "");
   }
 
   function flatSlotPoints(profile, slot) {
@@ -832,6 +861,178 @@
     if (category === "good") return (1 + added) * profile.maxRollPoints;
     if (category === "fine") return profile.maxRollPoints;
     return 0;
+  }
+
+  const PRIO_LABELS = { atk: "Atk", hp: "Hp", def: "Def", spd: "Spd", cc: "Cr", cd: "Cd", eff: "Eff", er: "Res" };
+
+  function prioBreakdownLines(result) {
+    return PRIO_KEYS
+      .filter(function (key) { return result.rolls[key] !== 0 || result.contributions[key] !== 0; })
+      .map(function (key) {
+        const c = result.contributions[key];
+        return "<li>" + PRIO_LABELS[key] + " " + fmt(result.rolls[key]) + " rolls → " + (c > 0 ? "+" : "") + fmt(c) + "</li>";
+      })
+      .join("");
+  }
+
+  // Subs-only prio for the gear being built, under a unit's prio config.
+  // Recomputed on every render, so it tracks rolls, stage trims and edits
+  // live through the enhancement process. No main stat, no set bonus.
+  function gearPrioForUnit(profile, data, unit, displayStage) {
+    if (!unit || !unit.prio) return null;
+    const current = computePrio(prioInputFromGear(profile, data, null), unit.prio.base, unit.prio.weights, { includeMain: false });
+    const projected = prioProjection(profile, data, unit.prio, current, displayStage);
+    return { current: current, projected: projected };
+  }
+
+  function renderGearPrio(profile, data, displayStage) {
+    const body = els.gearPrioBody;
+    if (!body) return;
+    const unit = activeUnit();
+    if (!unit || !unit.prio) {
+      body.innerHTML = unit
+        ? '<p class="hint">Unit <strong>' + escapeHtml(unit.name) + "</strong> has no prio config. Add one on the Useful tab (Edit unit → Fribbels prio) — weights and base stats can be imported from Fribbels.</p>"
+        : '<p class="hint">Select a unit with a prio config (Useful tab → Edit unit) to see this gear\'s prio live while enhancing.</p>';
+      return;
+    }
+    const gp = gearPrioForUnit(profile, data, unit, displayStage);
+    const hasFlat = data.slots.some(function (s) { return s.kind === "flat"; });
+    const proj = gp.projected;
+    body.innerHTML =
+      '<div class="prio-big">' + gp.current.priority + ' <span class="muted">prio · ' + escapeHtml(unit.name) + "</span></div>" +
+      (proj.remaining > 0
+        ? '<div>Best case at +15: <strong>' + proj.projectedPriority + "</strong> <span class=\"muted\">(" + proj.remaining +
+          " rolls left × best +" + fmt(proj.perRollGain) + "/roll)</span></div>"
+        : '<div class="muted">Gear is at +15 — current prio is final (subs only).</div>') +
+      '<ul class="prio-breakdown">' + prioBreakdownLines(gp.current) + "</ul>" +
+      '<p class="hint">Raw score ' + fmt(gp.current.score) + ", rounded per piece like Fribbels. Substats only — main stat and set bonuses never count here." +
+      (hasFlat ? " Flat values are estimated from per-roll suggestions." : "") + "</p>";
+  }
+
+  // ---------- Fribbels Prio tab (live roster) ----------
+  function prioBuilds() {
+    if (!fribbelsLiveData || !Array.isArray(fribbelsLiveData.heroes)) return [];
+    return fribbelsLiveData.heroes
+      .map(function (hero) { return { hero: hero, build: prioBuildForHero(hero) }; })
+      .filter(function (entry) { return entry.build; });
+  }
+
+  function renderPrioTab() {
+    if (!els.prioRows) return;
+    const q = (els.prioSearch && els.prioSearch.value || "").trim().toLowerCase();
+    const sig = [fribbelsLiveAt ? fribbelsLiveAt.getTime() : 0, q, prioSelectedHeroId || "",
+      fribbelsLiveData ? fribbelsLiveData.heroes.length : 0].join("|");
+    if (sig === prioRenderSig) return;
+    prioRenderSig = sig;
+    if (!fribbelsLiveData) {
+      els.prioRows.innerHTML = '<tr><td colspan="4" class="muted">No data yet. Press “Refresh from Fribbels”.</td></tr>';
+      els.prioDetail.hidden = true;
+      return;
+    }
+    const entries = prioBuilds().filter(function (entry) {
+      return !q || String(entry.hero.name || "").toLowerCase().indexOf(q) !== -1;
+    });
+    els.prioRows.innerHTML = entries.length
+      ? entries.map(function (entry) {
+          const h = entry.hero;
+          const cfg = entry.build.config;
+          const weights = PRIO_KEYS.map(function (k) { return cfg.weights[k]; }).join(" / ");
+          return (
+            '<tr data-hero-id="' + escapeHtml(h.id) + '"' + (h.id === prioSelectedHeroId ? ' class="is-selected"' : "") + ">" +
+            "<td>" + escapeHtml(h.name || "") + "</td>" +
+            "<td><strong>" + entry.build.total + "</strong></td>" +
+            "<td>" + weights + "</td>" +
+            "<td>" + cfg.base.atk + " / " + cfg.base.hp + " / " + cfg.base.def + "</td>" +
+            "</tr>"
+          );
+        }).join("")
+      : '<tr><td colspan="4" class="muted">No heroes match the search.</td></tr>';
+
+    const selected = entries.find(function (e) { return e.hero.id === prioSelectedHeroId; }) ||
+      prioBuilds().find(function (e) { return e.hero.id === prioSelectedHeroId; });
+    if (!selected) {
+      els.prioDetail.hidden = true;
+      return;
+    }
+    const cfg = selected.build.config;
+    els.prioDetail.hidden = false;
+    els.prioDetail.innerHTML =
+      "<h3>" + escapeHtml(selected.hero.name || "") + " — build prio " + selected.build.total + "</h3>" +
+      '<div class="table-wrap"><table class="reach-table prio-table"><thead><tr>' +
+      "<th>Slot</th><th>Set</th><th>Main</th><th>Prio</th><th>Weighted rolls</th></tr></thead><tbody>" +
+      selected.build.pieces.map(function (p) {
+        const parts = PRIO_KEYS
+          .filter(function (k) { return p.contributions[k] !== 0; })
+          .map(function (k) { return PRIO_LABELS[k] + " " + (p.contributions[k] > 0 ? "+" : "") + fmt(p.contributions[k]); })
+          .join(" · ");
+        return "<tr><td>" + escapeHtml(p.slot) + "</td><td>" + escapeHtml(p.set) + "</td><td>" +
+          escapeHtml(p.mainType) + " " + escapeHtml(p.mainValue) + "</td><td><strong>" + p.priority +
+          "</strong></td><td>" + (parts || "—") + "</td></tr>";
+      }).join("") +
+      "</tbody></table></div>" +
+      '<p class="hint">Weights Atk/Hp/Def/Spd/Cr/Cd/Eff/Res = ' + PRIO_KEYS.map(function (k) { return cfg.weights[k]; }).join("/") +
+      "; base " + cfg.base.atk + "/" + cfg.base.hp + "/" + cfg.base.def +
+      (cfg.predictReforges ? "; reforged stats predicted like Fribbels" : "") +
+      ". Main stat included, sets excluded — exactly Fribbels' prio.</p>";
+  }
+
+  async function fetchFribbelsLive() {
+    if (els.prioStatus) els.prioStatus.textContent = "Loading Fribbels data…";
+    const api = window.pywebview && window.pywebview.api;
+    const errors = [];
+    let data = null;
+    let source = "";
+    async function tryLivePost(path, body) {
+      const r = await fetch("http://127.0.0.1:8130" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(path + " HTTP " + r.status);
+      return r.json();
+    }
+    try {
+      if (api && typeof api.read_fribbels_live === "function") {
+        const res = await api.read_fribbels_live();
+        if (res && res.ok && res.data) { data = res.data; source = "live Fribbels (localhost:8130)"; }
+        else errors.push((res && res.error) || "Live read failed.");
+      } else {
+        const heroesRes = await tryLivePost("/heroes/getAllHeroes", { useReforgeStats: false });
+        const itemsRes = await tryLivePost("/items/getAllItems", {});
+        if (heroesRes && itemsRes && Array.isArray(heroesRes.heroes) && Array.isArray(itemsRes.items)) {
+          data = { heroes: heroesRes.heroes, items: itemsRes.items };
+          source = "live Fribbels (localhost:8130)";
+        }
+      }
+    } catch (err) {
+      errors.push("Live fetch failed: " + err.message);
+    }
+    if (!data) {
+      try {
+        if (api && typeof api.read_fribbels_data === "function") {
+          const res = await api.read_fribbels_data();
+          if (res && res.ok && res.data) { data = res.data; source = "fribbels_data.json (file fallback)"; }
+          else errors.push((res && res.error) || "File read failed.");
+        }
+      } catch (err) {
+        errors.push("File read failed: " + err.message);
+      }
+    }
+    if (!data) {
+      if (els.prioStatus) els.prioStatus.textContent = "Could not load Fribbels data. " + errors.join(" ");
+      return;
+    }
+    fribbelsLiveData = data;
+    fribbelsLiveSource = source;
+    fribbelsLiveAt = new Date();
+    prioRenderSig = "";
+    if (els.prioStatus) {
+      els.prioStatus.textContent = "Loaded " + data.heroes.length + " heroes / " + data.items.length +
+        " items from " + source + " at " + fribbelsLiveAt.toLocaleTimeString() + "." +
+        (data.heroes.length ? "" : " Fribbels is reachable but has no data loaded — open Fribbels and load your save first.");
+    }
+    populateUnitPrioImport();
+    renderPrioTab();
   }
 
   function renderUsefulTab(profile, data, score, flatAdjustment, displayStage, target) {
@@ -881,6 +1082,12 @@
       "<span>Expected useful GS at +15 <strong>" + fmt(expectedGs15) + "</strong></span>" +
       "<span>Useful share of raw GS <strong>" + share.toFixed(1) + "%</strong></span>" +
       "<span>Bench at current stage <strong>" + fmt(benchCurrent) + "</strong></span>";
+    const gp = gearPrioForUnit(profile, data, unit, displayStage);
+    if (gp) {
+      els.unitSummary.innerHTML +=
+        "<span>Prio (subs) <strong>" + gp.current.priority + "</strong></span>" +
+        "<span>Projected +15 prio <strong>" + gp.projected.projectedPriority + "</strong></span>";
+    }
 
     const canGain = canGainUseful(profile, data.slots, unit.usefulStats);
     const rows = buildUsefulReachability(profile, displayStage, useful.total, storedTargetFor(profile), {
@@ -1563,6 +1770,8 @@
           adjustment: flatAdjustment,
         };
     renderReach(reachRows, profile, displayStage, reachDetail);
+    renderGearPrio(profile, data, displayStage);
+    renderPrioTab();
     renderUsefulTab(profile, data, score, flatAdjustment, displayStage, target);
     renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data, usefulMode, markedStats, usefulCalc);
     renderModgemConversions(profile, score, hasStats, displayStage, target, flatAdjustment, data, usefulMode, markedStats);
@@ -1796,6 +2005,70 @@
     return id;
   }
 
+  function prioWeightInputs() {
+    if (!els.unitDialog) return [];
+    return Array.prototype.slice.call(els.unitDialog.querySelectorAll("[data-prio-weight]"));
+  }
+
+  function populateUnitPrioImport() {
+    if (!els.unitPrioImport) return;
+    const heroes = (fribbelsLiveData && fribbelsLiveData.heroes) || [];
+    els.unitPrioImport.innerHTML =
+      '<option value="">— Fribbels hero —</option>' +
+      heroes.map(function (h) {
+        return '<option value="' + escapeHtml(h.id) + '">' + escapeHtml(h.name || "") + "</option>";
+      }).join("");
+  }
+
+  function setUnitDialogPrio(config) {
+    unitPrioSourceName = config && config.sourceName ? config.sourceName : null;
+    if (!els.unitPrioEnabled) return;
+    els.unitPrioEnabled.checked = Boolean(config);
+    els.unitPrioFields.hidden = !config;
+    els.unitPrioBaseAtk.value = config ? String(config.base.atk) : "";
+    els.unitPrioBaseHp.value = config ? String(config.base.hp) : "";
+    els.unitPrioBaseDef.value = config ? String(config.base.def) : "";
+    els.unitPrioReforge.checked = Boolean(config && config.predictReforges);
+    prioWeightInputs().forEach(function (input) {
+      input.value = config ? String(config.weights[input.dataset.prioWeight] || 0) : "0";
+    });
+    if (els.unitPrioSource) {
+      els.unitPrioSource.textContent = config
+        ? (config.sourceName ? "Imported from Fribbels hero “" + config.sourceName + "” — edit freely; nothing is sent back to Fribbels." : "Manual prio config.")
+        : "";
+    }
+  }
+
+  // Returns { config } or { error } from the dialog's prio fields.
+  function readUnitDialogPrio() {
+    if (!els.unitPrioEnabled || !els.unitPrioEnabled.checked) return { config: null };
+    const base = {
+      atk: Number(els.unitPrioBaseAtk.value),
+      hp: Number(els.unitPrioBaseHp.value),
+      def: Number(els.unitPrioBaseDef.value),
+    };
+    if (!base.atk || base.atk <= 0 || !base.hp || base.hp <= 0 || !base.def || base.def <= 0) {
+      return { error: "Enter positive base ATK / HP / DEF for prio, or import them from a Fribbels hero." };
+    }
+    const weights = {};
+    for (const input of prioWeightInputs()) {
+      const raw = input.value.trim();
+      const n = Number(raw);
+      if (raw === "" || !Number.isInteger(n) || n < -1 || n > 3) {
+        return { error: "Prio weights must be whole numbers from -1 to 3 (" + PRIO_LABELS[input.dataset.prioWeight] + ")." };
+      }
+      weights[input.dataset.prioWeight] = n;
+    }
+    return {
+      config: {
+        weights: weights,
+        base: base,
+        predictReforges: Boolean(els.unitPrioReforge.checked),
+        sourceName: unitPrioSourceName,
+      },
+    };
+  }
+
   function openUnitDialog(mode) {
     const unit = activeUnit();
     if (!unit && mode !== "new") return;
@@ -1805,23 +2078,27 @@
     const isDelete = mode === "delete";
     els.unitFields.hidden = isDelete;
     els.unitConfirm.className = isDelete ? "button danger" : "button primary";
+    populateUnitPrioImport();
     if (mode === "new") {
       els.unitDialogTitle.textContent = "New unit";
       els.unitDialogSummary.textContent = "Name it after a hero or build, then pick its useful substats.";
       els.unitName.value = "";
       setUnitDialogStats([]);
+      setUnitDialogPrio(null);
       els.unitConfirm.textContent = "Create unit";
     } else if (mode === "duplicate") {
       els.unitDialogTitle.textContent = "Duplicate unit";
       els.unitDialogSummary.textContent = "Copy of \"" + unit.name + "\" — adjust the name and useful substats if you like.";
       els.unitName.value = uniqueUnitName(unit.name + " copy", null);
       setUnitDialogStats(unit.usefulStats.slice());
+      setUnitDialogPrio(unit.prio ? JSON.parse(JSON.stringify(unit.prio)) : null);
       els.unitConfirm.textContent = "Create duplicate";
     } else if (mode === "edit") {
       els.unitDialogTitle.textContent = "Edit unit";
       els.unitDialogSummary.textContent = "Changes apply to this unit only, at any enhancement stage.";
       els.unitName.value = unit.name;
       setUnitDialogStats(unit.usefulStats.slice());
+      setUnitDialogPrio(unit.prio ? JSON.parse(JSON.stringify(unit.prio)) : null);
       els.unitConfirm.textContent = "Save unit";
     } else {
       els.unitDialogTitle.textContent = "Delete unit";
@@ -1869,11 +2146,17 @@
       showUnitError("Pick at least one useful substat.");
       return;
     }
+    const prioRead = readUnitDialogPrio();
+    if (prioRead.error) {
+      showUnitError(prioRead.error);
+      return;
+    }
     if (mode === "edit") {
       const unit = state.units.find(function (u) { return u.id === unitDialogTargetId; });
       if (!unit) { closeUnitDialog(); return; }
       unit.name = name;
       unit.usefulStats = usefulStats;
+      unit.prio = prioRead.config;
       state.activeUnitId = unit.id;
       closeUnitDialog();
       render();
@@ -1881,7 +2164,7 @@
       flashStatus("Unit saved", true);
       return;
     }
-    const created = { id: newUnitId(), name: name, usefulStats: usefulStats };
+    const created = { id: newUnitId(), name: name, usefulStats: usefulStats, prio: prioRead.config };
     state.units.push(created);
     state.activeUnitId = created.id;
     closeUnitDialog();
@@ -1912,7 +2195,12 @@
       version: 5,
       level: state.level,
       units: state.units.map(function (unit) {
-        return { id: unit.id, name: unit.name, usefulStats: unit.usefulStats.slice() };
+        return {
+          id: unit.id,
+          name: unit.name,
+          usefulStats: unit.usefulStats.slice(),
+          prio: unit.prio ? JSON.parse(JSON.stringify(unit.prio)) : null,
+        };
       }),
       activeUnitId: state.activeUnitId,
       targetProfiles: state.targetProfiles.map(function (profile) {
@@ -2038,7 +2326,7 @@
     state.slots = slotsFromSaved(saved);
     trimRolls();
     if (saved.theme === "dark" || saved.theme === "light") state.theme = saved.theme;
-    if (["calculator", "useful", "modgem", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
+    if (["calculator", "useful", "prio", "modgem", "benchmarks", "reference"].indexOf(saved.view) !== -1) state.view = saved.view;
     if (["off", "same", "any"].indexOf(saved.modGemMode) !== -1) state.modGemMode = saved.modGemMode;
     if (typeof saved.lastFribbelsItemId === "string" && saved.lastFribbelsItemId) {
       state.lastFribbelsItemId = saved.lastFribbelsItemId;
@@ -2337,6 +2625,48 @@
   els.unitDelete.addEventListener("click", function () { openUnitDialog("delete"); });
   els.unitForm.addEventListener("submit", confirmUnitDialog);
   els.unitCancel.addEventListener("click", closeUnitDialog);
+
+  if (els.unitPrioEnabled) {
+    els.unitPrioEnabled.addEventListener("change", function () {
+      els.unitPrioFields.hidden = !els.unitPrioEnabled.checked;
+    });
+  }
+  if (els.unitPrioImportBtn) {
+    els.unitPrioImportBtn.addEventListener("click", function () {
+      const heroes = (fribbelsLiveData && fribbelsLiveData.heroes) || [];
+      const hero = heroes.find(function (h) { return String(h.id) === els.unitPrioImport.value; });
+      if (!hero) {
+        showUnitError("No Fribbels data loaded yet — open the Prio tab, press Refresh, then try again.");
+        return;
+      }
+      const config = prioConfigFromFribbelsHero(hero);
+      if (!config) {
+        showUnitError("That hero has no usable prio weights/base stats in Fribbels.");
+        return;
+      }
+      els.unitPrioEnabled.checked = true;
+      setUnitDialogPrio(config);
+      if (!els.unitName.value.trim()) els.unitName.value = hero.name || "";
+      showUnitError("");
+      flashStatus("Imported prio from " + (hero.name || "hero"), true);
+    });
+  }
+
+  if (els.prioRefresh) {
+    els.prioRefresh.addEventListener("click", function () { fetchFribbelsLive(); });
+  }
+  if (els.prioSearch) {
+    els.prioSearch.addEventListener("input", function () { renderPrioTab(); });
+  }
+  if (els.prioRows) {
+    els.prioRows.addEventListener("click", function (event) {
+      const tr = event.target.closest("tr[data-hero-id]");
+      if (!tr) return;
+      prioSelectedHeroId = tr.dataset.heroId;
+      prioRenderSig = "";
+      renderPrioTab();
+    });
+  }
 
   els.syncToFribbels.addEventListener("click", openFribbelsSync);
 

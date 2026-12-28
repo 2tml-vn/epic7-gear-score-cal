@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import sys
+import urllib.request
 from pathlib import Path
 
 import webview
@@ -91,6 +92,44 @@ class Api:
             return {"ok": True, "path": str(path), "data": data}
         except Exception as exc:  # keep the file untouched on any failure
             return {"ok": False, "path": str(path), "error": str(exc)}
+
+    def read_fribbels_live(self):
+        """Read heroes/items from the running Fribbels backend (read-only).
+
+        Fribbels computes prio only transiently in its frontend, so what is
+        read here are the live inputs prio is derived from: each hero's gear,
+        base stats, and saved prio weights. Gear Sheet recomputes prio from
+        those. Only get endpoints are called; nothing is written back.
+        """
+        def post(path, body):
+            request = urllib.request.Request(
+                "http://127.0.0.1:8130" + path,
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return json.loads(response.read().decode("utf-8"))
+
+        try:
+            heroes_data = post("/heroes/getAllHeroes", {"useReforgeStats": False})
+            items_data = post("/items/getAllItems", {})
+            heroes = heroes_data.get("heroes")
+            items = items_data.get("items")
+            if not isinstance(heroes, list) or not isinstance(items, list):
+                return {
+                    "ok": False,
+                    "error": "Fribbels live backend responded without heroes/items.",
+                }
+            return {"ok": True, "source": "live", "data": {"heroes": heroes, "items": items}}
+        except Exception as exc:
+            return {
+                "ok": False,
+                "error": (
+                    "Could not reach the Fribbels live backend at "
+                    "127.0.0.1:8130 (" + str(exc) + "). Is Fribbels running?"
+                ),
+            }
 
     def write_fribbels_data(self, data):
         """Atomically replace fribbels_data.json with validated contents.

@@ -2039,6 +2039,81 @@ tr.is-useful {
   }
 }
 
+/* Fribbels prio */
+.prio-panel-body {
+  display: grid;
+  gap: 6px;
+}
+.prio-big {
+  font-size: 20px;
+  font-weight: 700;
+}
+.prio-breakdown {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.prio-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.prio-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.prio-table tbody tr[data-hero-id] {
+  cursor: pointer;
+}
+.prio-table tbody tr.is-selected {
+  background: var(--accent-soft, rgba(120, 160, 255, 0.12));
+}
+.prio-detail {
+  margin-top: 14px;
+}
+.prio-enable-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.prio-import-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.prio-import-row select {
+  flex: 1;
+}
+.unit-prio-base,
+.unit-prio-weights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 8px 0;
+}
+.unit-prio-base label,
+.unit-prio-weights label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.unit-prio-base input {
+  width: 84px;
+}
+.unit-prio-weights input {
+  width: 52px;
+}
+
 @media (max-width: 760px) {
   .topbar,
   .formula-bar,
