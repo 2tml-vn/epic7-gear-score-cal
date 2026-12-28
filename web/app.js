@@ -1567,7 +1567,19 @@
       const hasBridge = api && typeof api.read_fribbels_data === "function" &&
         typeof api.write_fribbels_data === "function";
       let data = { heroes: [], items: [] };
-      if (hasBridge) {
+      let liveOk = false;
+      if (api && typeof api.read_fribbels_live === "function") {
+        try {
+          const live = await api.read_fribbels_live();
+          if (live && live.ok && live.data && (live.data.heroes || []).length) {
+            data = live.data;
+            liveOk = true;
+          }
+        } catch (err) {
+          liveOk = false;
+        }
+      }
+      if (!liveOk && hasBridge) {
         const read = await api.read_fribbels_data();
         if (!read || !read.ok) {
           showSyncError((read && read.error) || "Could not read fribbels_data.json.");
@@ -1586,6 +1598,24 @@
         items: data.items,
         id: reuseId || undefined,
       });
+      if (liveOk && api && typeof api.sync_fribbels_live === "function") {
+        const synced = await api.sync_fribbels_live(item, state.lastFribbelsItemId);
+        if (!synced || !synced.ok) {
+          showSyncError((synced && synced.error) || "Live sync to Fribbels failed.");
+          return;
+        }
+        state.lastFribbelsItemId = item.id;
+        state.lastFribbelsMeta = meta;
+        closeFribbelsSync();
+        scheduleSave();
+        flashStatus(
+          "Synced live to Fribbels ✓" +
+            (synced.removedPrevious ? " (replaced previous synced gear)" : "") +
+            (synced.warning ? " — " + synced.warning : ""),
+          true
+        );
+        return;
+      }
       const merged = mergeFribbelsData(data, item, state.lastFribbelsItemId);
       if (hasBridge) {
         const written = await api.write_fribbels_data(merged.data);
@@ -1699,7 +1729,7 @@
     const canSync = displayStage === 15 && occupiedCount === SLOT_COUNT;
     els.syncToFribbels.disabled = !canSync;
     els.syncToFribbels.title = canSync
-      ? "Write this +15 gear into fribbels_data.json so Fribbels can load it"
+      ? "Send this +15 gear straight into Fribbels if it is running (otherwise write fribbels_data.json)"
       : displayStage !== 15
       ? "Only +15 gear can be synced to Fribbels"
       : "Fribbels sync needs exactly 4 substats";
