@@ -1564,28 +1564,29 @@
     els.syncConfirm.disabled = true;
     try {
       const api = window.pywebview && window.pywebview.api;
-      const hasBridge = api && typeof api.read_fribbels_data === "function" &&
-        typeof api.write_fribbels_data === "function";
+      const hasLiveBridge = api && typeof api.read_fribbels_live === "function";
       let data = { heroes: [], items: [] };
       let liveOk = false;
-      if (api && typeof api.read_fribbels_live === "function") {
+      if (hasLiveBridge) {
+        // Live-or-nothing: never merge into a fribbels_data.json snapshot,
+        // which could be older than Fribbels' current state and would roll
+        // back scanner/editor changes when loaded back into Fribbels.
+        let live = null;
         try {
-          const live = await api.read_fribbels_live();
-          if (live && live.ok && live.data && (live.data.heroes || []).length) {
-            data = live.data;
-            liveOk = true;
-          }
+          live = await api.read_fribbels_live();
         } catch (err) {
-          liveOk = false;
+          live = null;
         }
-      }
-      if (!liveOk && hasBridge) {
-        const read = await api.read_fribbels_data();
-        if (!read || !read.ok) {
-          showSyncError((read && read.error) || "Could not read fribbels_data.json.");
+        if (live && live.ok && live.data && (live.data.heroes || []).length) {
+          data = live.data;
+          liveOk = true;
+        } else if (live && live.ok) {
+          showSyncError("Fribbels is running but no save is loaded there yet. Load your save in Fribbels, then Sync again — the gear goes straight in, no import needed. Nothing was written.");
+          return;
+        } else {
+          showSyncError("Fribbels isn't running. Open Fribbels (your save loads automatically), then Sync again — the gear goes straight in, no import needed. Nothing was written.");
           return;
         }
-        data = read.data;
       }
       const referenced = fribbelsHeroReferencedIds(data.heroes);
       let reuseId = null;
@@ -1598,7 +1599,11 @@
         items: data.items,
         id: reuseId || undefined,
       });
-      if (liveOk && api && typeof api.sync_fribbels_live === "function") {
+      if (liveOk) {
+        if (typeof api.sync_fribbels_live !== "function") {
+          showSyncError("This app build cannot sync live to Fribbels. Restart E7 Gear Sheet (rebuild the exe) and try again. Nothing was written.");
+          return;
+        }
         const synced = await api.sync_fribbels_live(item, state.lastFribbelsItemId);
         if (!synced || !synced.ok) {
           showSyncError((synced && synced.error) || "Live sync to Fribbels failed.");
@@ -1616,35 +1621,23 @@
         );
         return;
       }
+      // Browser-only mode (no desktop bridge, so no live Fribbels access):
+      // download a gear-only fribbels_data.json as before.
       const merged = mergeFribbelsData(data, item, state.lastFribbelsItemId);
-      if (hasBridge) {
-        const written = await api.write_fribbels_data(merged.data);
-        if (!written || !written.ok) {
-          showSyncError((written && written.error) || "Could not write fribbels_data.json.");
-          return;
-        }
-      } else {
-        // Browser-only fallback: download a gear-only file.
-        const blob = new Blob([JSON.stringify(merged.data)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "fribbels_data.json";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
-      }
+      const blob = new Blob([JSON.stringify(merged.data)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "fribbels_data.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
       state.lastFribbelsItemId = item.id;
       state.lastFribbelsMeta = meta;
       closeFribbelsSync();
       scheduleSave();
-      flashStatus(
-        hasBridge
-          ? "Synced to fribbels_data.json — load it in Fribbels"
-          : "Downloaded fribbels_data.json (browser mode: no heroes)",
-        true
-      );
+      flashStatus("Downloaded fribbels_data.json (browser mode: no heroes)", true);
     } catch (err) {
       showSyncError(err && err.message ? err.message : String(err));
     } finally {
@@ -1729,7 +1722,7 @@
     const canSync = displayStage === 15 && occupiedCount === SLOT_COUNT;
     els.syncToFribbels.disabled = !canSync;
     els.syncToFribbels.title = canSync
-      ? "Send this +15 gear straight into Fribbels if it is running (otherwise write fribbels_data.json)"
+      ? "Send this +15 gear straight into Fribbels (Fribbels must be open with your save loaded)"
       : displayStage !== 15
       ? "Only +15 gear can be synced to Fribbels"
       : "Fribbels sync needs exactly 4 substats";
