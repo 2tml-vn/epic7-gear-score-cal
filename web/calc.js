@@ -506,7 +506,7 @@
     if (!profile || profile.level !== 85) return 0;
     if (!isUsefulStat(usefulStats, "flat", key)) return 0;
     if (!flats || !flats[key] || !flats[key].present) return 0;
-    return (1 + flatRollCount(flatRolls, key)) * flatGsPerRoll(profile, key);
+    return countedFlatGsPoints(profile, key, flats, flatRolls);
   }
 
   // Useful-only score for a gear: weighted points of useful %/SPD lines plus
@@ -824,8 +824,8 @@
   }
 
   // Prios input from the gear being built in the Calculator (substats only).
-  // Flat numeric values are estimates (app flats carry no value): the
-  // per-roll suggestion times the flat's total roll count.
+  // Flat values: explicit override, else the slot's stored numeric total
+  // when present, else the per-roll suggestion × roll count (legacy saves).
   function prioInputFromGear(profile, data, flatValues) {
     const pct = effectiveStats(data.stats, data.plusThree);
     const flat = { atk: 0, hp: 0, def: 0 };
@@ -837,6 +837,11 @@
       }
       const slot = (data.slots || []).find(function (s) { return s.kind === "flat" && s.key === key; });
       if (slot) {
+        const stored = slotTotalValue(slot);
+        if (stored > 0) {
+          flat[key] = stored;
+          return;
+        }
         const rolls = 1 + (Array.isArray(slot.rolls) ? slot.rolls.length : 0);
         flat[key] = fribbelsFlatSuggestion(profile.level, key, rolls);
       }
@@ -1018,13 +1023,19 @@
       normalized.push({
         kind: kind,
         key: key,
-        value: flat ? "" : (raw.value == null ? "" : String(raw.value)),
+        value: raw.value == null ? "" : String(raw.value),
         rolls: rolls,
         category: flat ? normalizeFlatCategory(raw.category, raw.good) : "none",
         useful: Boolean(raw.useful),
       });
       if (flat) {
-        flats[key] = { present: true, category: normalized[i].category };
+        // Numeric total (base + added roll values) when the slot carries
+        // real values; legacy "flat" placeholder rolls parse to 0, which
+        // leaves value null and scoring falls back to estimates.
+        const total = parseValue(normalized[i].value) + rolls.reduce(function (sum, roll) {
+          return sum + parseValue(roll);
+        }, 0);
+        flats[key] = { present: true, category: normalized[i].category, value: total > 0 ? total : null };
         flatRolls[key] = rolls.length;
       } else {
         stats[key] = normalized[i].value;
@@ -1047,7 +1058,7 @@
   function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats) {
     if (!profile || profile.level !== 85) return 0;
     return presentFlatKeys(flats).reduce(function (sum, key) {
-      return sum + (1 + flatRollCount(flatRolls, key)) * flatGsPerRoll(profile, key);
+      return sum + countedFlatGsPoints(profile, key, flats, flatRolls);
     }, 0);
   }
 
@@ -1059,7 +1070,7 @@
       const detail = added
         ? "base roll + " + added + " added " + (added === 1 ? "roll" : "rolls")
         : "base roll";
-      const points = (1 + added) * flatGsPerRoll(profile, key);
+      const points = countedFlatGsPoints(profile, key, flats, flatRolls);
       return {
         key: key,
         category: flatCategory(flats && flats[key]),
@@ -1138,7 +1149,7 @@
         label: FLAT_LABELS[key],
         category: flatCategory(flat),
         value: 0,
-        points: flatGsPerRoll(profile, key),
+        points: countedFlatGsPoints(profile, key, flatValues, flatAdded),
         isFlat: true,
       });
     });
@@ -1259,7 +1270,7 @@
         key: key,
         label: FLAT_LABELS[key],
         category: flatCategory(flatValues[key]),
-        points: flatGsPerRoll(profile, key),
+        points: countedFlatGsPoints(profile, key, flatValues, flatAdded),
         index: index,
       };
     });
@@ -1419,7 +1430,7 @@
         usefulPoints: isUsefulStat(useful, "pct", stat.key) ? points : 0,
       };
     });
-    const countedFlat = function (key) { return flatGsPerRoll(profile, key); };
+    const countedFlat = function (key) { return countedFlatGsPoints(profile, key, flatValues, flatAdded); };
     const flatSources = FLAT_STAT_KEYS.filter(function (key) {
       const flat = flatValues[key];
       const rolls = Number(flatAdded[key]);
@@ -1700,12 +1711,37 @@
   });
 
   // Suggested per-roll flat values (medians from a real Fribbels export);
-  // used to prefill the sync modal's flat inputs and to estimate flat
-  // values for GS (the Calculator stores no numeric flat values).
+  // used to prefill the sync modal's flat inputs and as the fallback
+  // estimate for flat slots that carry no numeric values (legacy saves).
   const FRIBBELS_FLAT_SUGGESTED_PER_ROLL = Object.freeze({
     85: Object.freeze({ atk: 40, hp: 180, def: 30 }),
     88: Object.freeze({ atk: 34, hp: 218, def: 30 }),
   });
+
+  // In-game flat roll value ranges (from Fribbels' reforge generation
+  // tables: base × modifier, ceil/floor to integers). Used for the flat
+  // base-roll / added-roll dropdowns; custom typing is still allowed.
+  const FLAT_ROLL_RANGES = Object.freeze({
+    85: Object.freeze({
+      atk: Object.freeze({ min: 34, max: 46 }),
+      def: Object.freeze({ min: 28, max: 35 }),
+      hp: Object.freeze({ min: 158, max: 202 }),
+    }),
+    88: Object.freeze({
+      atk: Object.freeze({ min: 38, max: 53 }),
+      def: Object.freeze({ min: 32, max: 40 }),
+      hp: Object.freeze({ min: 179, max: 229 }),
+    }),
+  });
+
+  function flatRollOptions(profile, key) {
+    const byLevel = profile && FLAT_ROLL_RANGES[profile.level];
+    const range = byLevel && byLevel[key];
+    if (!range) return [];
+    const out = [];
+    for (let v = range.min; v <= range.max; v += 1) out.push(v);
+    return out;
+  }
 
   // Fribbels GS flat coefficients (ItemDb.calculateWss): GS points per flat
   // point, as exact fractions of its decimal literals
@@ -1724,6 +1760,23 @@
   function flatGsPerRoll(profile, key) {
     if (!profile || !FRIBBELS_FLAT_GS_COEFF[key]) return 0;
     return fribbelsFlatSuggestion(profile.level, key, 1) * FRIBBELS_FLAT_GS_COEFF[key];
+  }
+
+  // Exact GS points for a known flat total value (entered roll values).
+  function flatGsPointsForValue(key, totalValue) {
+    const coeff = FRIBBELS_FLAT_GS_COEFF[key];
+    return coeff ? coeff * parseValue(totalValue) : 0;
+  }
+
+  // Counted flat points for one kind: exact from the stored numeric total
+  // when present (flats[key].value, set by deriveFromSlots), else the
+  // per-roll estimate × roll count (legacy saves without values).
+  function countedFlatGsPoints(profile, key, flats, flatRolls) {
+    const entry = flats && flats[key];
+    if (entry && Number.isFinite(Number(entry.value)) && Number(entry.value) > 0) {
+      return flatGsPointsForValue(key, entry.value);
+    }
+    return (1 + flatRollCount(flatRolls, key)) * flatGsPerRoll(profile, key);
   }
 
   const FRIBBELS_STAT_TYPE = Object.freeze({
@@ -1980,7 +2033,7 @@
     derived.slots.forEach(function (slot, index) {
       if (!slot.kind) return;
       if (slot.kind === "flat") {
-        const value = Number(flatValues[slot.key]);
+        const value = Number(flatValues[slot.key]) || slotTotalValue(slot);
         if (!Number.isFinite(value) || value <= 0) {
           throw new Error("Enter the total value of " + FLAT_LABELS[slot.key] + ".");
         }
@@ -2122,6 +2175,8 @@
     countedFlatKeys: countedFlatKeys,
     presentFlatKeys: presentFlatKeys,
     flatGsPerRoll: flatGsPerRoll,
+    flatGsPointsForValue: flatGsPointsForValue,
+    flatRollOptions: flatRollOptions,
     normalizeFlats: normalizeFlats,
     normalizeFlatRolls: normalizeFlatRolls,
     countFlatRolls: countFlatRolls,

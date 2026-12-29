@@ -8,7 +8,7 @@ A portable, offline Windows app that calculates Epic Seven gear scores and check
 - Gear level: 85 or 88 (Epic only)
 - Enhancement: `+0`, `+3`, `+6`, `+9`, `+12`, `+15`
 - **Four substat slots**, shown in order. Each slot has a picker: empty, ATK%, HP%, DEF%, Effectiveness%, Effect Resist%, SPD, Crit Chance%, Crit Damage%, or flat ATK / HP / DEF. A stat can occupy only one slot; the picker hides stats already used elsewhere. The slot order is exactly the order you choose.
-- Percentage stats have a valid single-roll dropdown for the gear profile (e.g. 4–8% for Lv 85 ATK%). SPD ranges are 2–5 for Lv 85 Epic (5 is rare) and 3–5 for Lv 88 Epic. Typing a value directly is still allowed. Flat slots have a base roll; their numeric value is estimated for scoring (see Flat score bonus below).
+- Percentage stats have a valid single-roll dropdown for the gear profile (e.g. 4–8% for Lv 85 ATK%). SPD ranges are 2–5 for Lv 85 Epic (5 is rare) and 3–5 for Lv 88 Epic. Typing a value directly is still allowed. Flat slots have a base roll and per-roll values (dropdowns in the flat ranges, or type your own); legacy gears without values fall back to estimates (see Flat score bonus below).
 - An **Add enhancement roll** box lets you pick an occupied **slot** and a **roll value**, then add the roll. A roll added to a flat advances the enhancement level by `+3` and uses one of the nine rolls; on Lv 85 it adds that flat's per-roll GS points (see below). It is listed with its slot number and a `FLAT` tag and can be removed individually. Each add leaves the base untouched and updates the score immediately.
 - Each added roll advances the displayed enhancement level by `+3` and the roll count by one (capped at `+15`). Changing the Enhance buttons rebalances the added rolls to match the selected stage.
 - The substat grid has four columns — **Slot**, **Substat** (stat picker with BASE value picker), **Value + Rolls** (custom value, `+3` chips, and `base → total`), and **Points** — with the total gear score in the footer. Clearing a slot empties it immediately.
@@ -39,7 +39,7 @@ Under GS weights a maximum Lv 88 roll is worth 9 points (% stats), 10 (SPD), 9.6
 
 The extended 5-speed roll on Lv 85 Epic uses the normal SPD weight and is worth 10 points. Reachability projections deliberately keep using the standard 8-point maximum for Lv 85 gear (see below).
 
-**Flat score bonus (Lv 85 only):** flat ATK / HP / DEF substats add to the gear score instead of changing the Bench, because their rolls cannot land on a scoring stat. Every present flat counts at Fribbels' GS coefficients × its estimated value (the Calculator stores no flat numerics, so the value is the suggested per-roll median × roll count — the same estimates the Sync dialog prefills). Benchmarks/targets are unchanged.
+**Flat score bonus (Lv 85 only):** flat ATK / HP / DEF substats add to the gear score instead of changing the Bench, because their rolls cannot land on a scoring stat. Every present flat counts at Fribbels' GS coefficients × its value: the entered base + roll values when present, otherwise the suggested per-roll median × roll count (the same estimates the Sync dialog prefills). Benchmarks/targets are unchanged.
 
 ```
 GS per flat roll (Lv 85):  Flat ATK ≈3.55   Flat DEF ≈4.83   Flat HP ≈3.20

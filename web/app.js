@@ -55,6 +55,8 @@
     PRIO_KEYS,
     computePrio,
     flatGsPerRoll,
+    flatGsPointsForValue,
+    flatRollOptions,
     prioConfigFromFribbelsHero,
     prioBuildForHero,
     prioInputFromGear,
@@ -438,7 +440,9 @@
       const valid = options.some(function (v) { return String(v) === String(value); });
       if (valid) slot.rolls.push(String(value));
     } else {
-      slot.rolls.push("flat");
+      const options = flatRollOptions(currentProfile(), slot.key);
+      const valid = options.some(function (v) { return String(v) === String(value); });
+      if (valid) slot.rolls.push(String(value));
     }
   }
 
@@ -493,9 +497,10 @@
       const usefulBtn = tr.querySelector('[data-role="slot-useful"]');
       const projection = tr.querySelector(".value-projection");
 
-      base.hidden = !isPct;
-      input.hidden = !isPct;
-      marker.hidden = !isFlat;
+      const isValued = isPct || isFlat;
+      base.hidden = !isValued;
+      input.hidden = !isValued;
+      marker.hidden = true;
       if (usefulBtn) {
         const marked = Boolean(slot.kind && slot.useful);
         usefulBtn.hidden = !slot.kind;
@@ -507,11 +512,11 @@
       }
       tr.classList.toggle("is-useful", Boolean(slot.kind && slot.useful));
 
-      if (isPct) {
-        const sig = profile.key + "|" + slot.key;
+      if (isValued) {
+        const sig = profile.key + "|" + slot.kind + "|" + slot.key;
         if (pickerSignatures[i] !== sig) {
           pickerSignatures[i] = sig;
-          base.innerHTML = selectMarkup(rollOptions(profile, slot.key), "base");
+          base.innerHTML = selectMarkup(isPct ? rollOptions(profile, slot.key) : flatRollOptions(profile, slot.key), "base");
         }
         const options = Array.prototype.map.call(base.options, function (option) { return option.value; });
         base.value = options.indexOf(String(slot.value)) !== -1 ? slot.value : "";
@@ -529,7 +534,7 @@
       const container = tr.querySelector('[data-role="slot-rolls"]');
       if (chipSignatures[i] !== rowsSig) {
         chipSignatures[i] = rowsSig;
-        const options = isPct ? rollOptions(profile, slot.key) : [];
+        const options = isPct ? rollOptions(profile, slot.key) : flatRollOptions(profile, slot.key);
         const flatTag = "FLAT";
         const flatClass = " is-flat";
         container.innerHTML = slot.rolls
@@ -539,6 +544,10 @@
                 '<div class="plus3-chip">' +
                 '<span class="chip-tag' + flatClass + '">' + flatTag + "</span>" +
                 '<span class="chip-index">' + (index + 1) + "</span>" +
+                '<select class="roll-select chip-roll" data-role="chip-roll" data-slot="' + i +
+                '" data-index="' + index + '">' +
+                options.map(function (v) { return '<option value="' + v + '">' + v + "</option>"; }).join("") +
+                "</select>" +
                 '<button class="chip-remove" type="button" data-role="remove-roll" data-slot="' + i +
                 '" data-index="' + index + '" title="Remove this roll">×</button></div>'
               );
@@ -556,7 +565,7 @@
             );
           })
           .join("");
-        if (isPct) {
+        if (isValued) {
           Array.prototype.forEach.call(container.querySelectorAll('[data-role="chip-roll"]'), function (select, index) {
             select.value = slot.rolls[index];
           });
@@ -611,8 +620,11 @@
       if (valueSig !== valueSignatures[panel.key]) {
         valueSignatures[panel.key] = valueSig;
         if (isFlat) {
-          panel.value.innerHTML = '<option value="flat">flat roll</option>';
-          panel.value.value = "flat";
+          const options = flatRollOptions(profile, slot.key);
+          panel.value.innerHTML = options
+            .map(function (value) { return '<option value="' + value + '">' + value + "</option>"; })
+            .join("");
+          panel.value.value = options.length ? String(options[0]) : "";
         } else if (slot && slot.kind === "pct") {
           const options = rollOptions(profile, slot.key);
           panel.value.innerHTML = options
@@ -660,7 +672,7 @@
             const classes = "log-entry" +
               (entry.flat ? " is-flat" : "");
             const value = entry.flat
-              ? '<span class="log-value">FLAT</span>'
+              ? '<span class="log-value">' + (parseValue(entry.value) > 0 ? "+" + fmt(parseValue(entry.value)) : "FLAT") + "</span>"
               : '<span class="log-value">+' + fmt(parseValue(entry.value)) + "</span>";
             return (
               '<span class="' + classes + '">' +
@@ -828,8 +840,10 @@
 
   function flatSlotPoints(profile, slot) {
     if (!profile || profile.level !== 85 || slot.kind !== "flat") return 0;
-    const added = Array.isArray(slot.rolls) ? slot.rolls.length : 0;
-    return (1 + added) * flatGsPerRoll(profile, slot.key);
+    const rolls = Array.isArray(slot.rolls) ? slot.rolls : [];
+    const total = parseValue(slot.value) + rolls.reduce(function (sum, roll) { return sum + parseValue(roll); }, 0);
+    if (total > 0) return flatGsPointsForValue(slot.key, total);
+    return (1 + rolls.length) * flatGsPerRoll(profile, slot.key);
   }
 
   const PRIO_LABELS = { atk: "Atk", hp: "Hp", def: "Def", spd: "Spd", cc: "Cr", cd: "Cd", eff: "Eff", er: "Res" };
@@ -1478,7 +1492,8 @@
       input.step = "1";
       input.required = true;
       input.dataset.flatKey = slot.key;
-      input.value = String(fribbelsFlatSuggestion(state.level, slot.key, rolls));
+      const storedTotal = parseValue(slot.value) + slot.rolls.reduce(function (sum, roll) { return sum + parseValue(roll); }, 0);
+      input.value = String(storedTotal > 0 ? Math.round(storedTotal) : fribbelsFlatSuggestion(state.level, slot.key, rolls));
       input.setAttribute("aria-label", FLAT_LABELS[slot.key] + " total value");
       label.appendChild(input);
       els.syncFlatFields.appendChild(label);
@@ -1707,7 +1722,7 @@
     renderSlots(profile, score, usefulMode);
     els.flatNote.hidden = flatAdjustment === 0;
     els.flatNote.textContent = flatAdjustment > 0
-      ? "Flats add Fribbels GS points (coefficient × estimated value; per roll: Flat ATK " + fmt(flatGsPerRoll(profile, "atk")) +
+      ? "Flats add Fribbels GS points (coefficient × value — entered roll values when present, estimated otherwise; per roll: Flat ATK " + fmt(flatGsPerRoll(profile, "atk")) +
         ", Flat DEF " + fmt(flatGsPerRoll(profile, "def")) + ", Flat HP " + fmt(flatGsPerRoll(profile, "hp")) + "). Flats add " +
         fmt(flatAdjustment) + " (" +
         flatParts.map(function (part) { return part.label + " = " + fmt(part.points); }).join("; ") + "). The Bench is unchanged."
