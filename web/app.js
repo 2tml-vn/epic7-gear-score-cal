@@ -1588,23 +1588,18 @@
           return;
         }
       }
-      const referenced = fribbelsHeroReferencedIds(data.heroes);
-      let reuseId = null;
-      if (state.lastFribbelsItemId && !referenced[String(state.lastFribbelsItemId)] &&
-          data.items.some(function (item) { return String(item.id) === String(state.lastFribbelsItemId); })) {
-        reuseId = state.lastFribbelsItemId;
-      }
+      // Additive sync: every sync creates a new piece with a fresh id.
+      // Previously synced pieces are never reused/overwritten or deleted.
       const item = toFribbelsItem(gearSnapshot(), meta, {
         flatValues: flatValues,
         items: data.items,
-        id: reuseId || undefined,
       });
       if (liveOk) {
         if (typeof api.sync_fribbels_live !== "function") {
           showSyncError("This app build cannot sync live to Fribbels. Restart E7 Gear Sheet (rebuild the exe) and try again. Nothing was written.");
           return;
         }
-        const synced = await api.sync_fribbels_live(item, state.lastFribbelsItemId);
+        const synced = await api.sync_fribbels_live(item);
         if (!synced || !synced.ok) {
           showSyncError((synced && synced.error) || "Live sync to Fribbels failed.");
           return;
@@ -1615,7 +1610,6 @@
         scheduleSave();
         flashStatus(
           "Synced live to Fribbels ✓" +
-            (synced.removedPrevious ? " (replaced previous synced gear)" : "") +
             (synced.warning ? " — " + synced.warning : ""),
           true
         );
@@ -1623,7 +1617,7 @@
       }
       // Browser-only mode (no desktop bridge, so no live Fribbels access):
       // download a gear-only fribbels_data.json as before.
-      const merged = mergeFribbelsData(data, item, state.lastFribbelsItemId);
+      const merged = mergeFribbelsData(data, item, null);
       const blob = new Blob([JSON.stringify(merged.data)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");

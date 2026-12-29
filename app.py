@@ -173,11 +173,12 @@ class Api:
                 ),
             }
 
-    def sync_fribbels_live(self, item, previous_id=None):
+    def sync_fribbels_live(self, item):
         """Push one synced gear piece into the running Fribbels via its own
-        live API (addItems/editItems/deleteItems), with the same semantics
-        as the fribbels_data.json file sync: never overwrite or remove gear
-        equipped on a hero; a re-sync replaces the previously synced piece.
+        live API (addItems). Sync is additive: each sync adds the gear as a
+        new piece and never touches previously synced pieces. The only
+        exception is a genuine id collision on an unequipped piece, which
+        is edited in place; a piece equipped on a hero is never overwritten.
         Afterwards Fribbels' autosave file is rewritten from live state so
         the piece survives a Fribbels restart. Fribbels itself is not
         modified in any way beyond these API calls and its normal autosave.
@@ -204,7 +205,6 @@ class Api:
                             referenced.add(str(gear["id"]))
             by_id = {str(i.get("id")): i for i in items if isinstance(i, dict) and i.get("id") is not None}
             replaced = False
-            removed_previous = False
             if item_id in by_id:
                 if item_id in referenced:
                     return {"ok": False, "error": "That gear is already equipped on a hero in Fribbels; refusing to overwrite it."}
@@ -218,11 +218,6 @@ class Api:
             if not (isinstance(found, dict) and str(found.get("id")) == item_id):
                 if not (isinstance(verify, dict) and str(verify.get("id")) == item_id):
                     return {"ok": False, "error": "Fribbels did not store the synced gear (verification failed)."}
-            # Replace-previous semantics, applied only after the new piece is in.
-            prev = str(previous_id) if previous_id else None
-            if prev and prev != item_id and prev in by_id and prev not in referenced:
-                self._fribbels_post("/items/deleteItems", {"ids": [prev]})
-                removed_previous = True
             # Persist exactly like Fribbels' frontend autosave.
             warning = None
             autosave_path = None
@@ -236,7 +231,6 @@ class Api:
                 "ok": True,
                 "itemId": item_id,
                 "replaced": replaced,
-                "removedPrevious": removed_previous,
                 "autosave": autosave_path,
                 "warning": warning,
             }
