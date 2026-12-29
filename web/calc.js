@@ -1844,12 +1844,17 @@
     Necklace: Object.freeze([
       "AttackPercent", "HealthPercent", "DefensePercent",
       "CriticalHitChancePercent", "CriticalHitDamagePercent",
+      "Attack", "Health", "Defense",
     ]),
     Ring: Object.freeze([
       "AttackPercent", "HealthPercent", "DefensePercent",
       "EffectivenessPercent", "EffectResistancePercent",
+      "Attack", "Health", "Defense",
     ]),
-    Boots: Object.freeze(["AttackPercent", "HealthPercent", "DefensePercent", "Speed"]),
+    Boots: Object.freeze([
+      "AttackPercent", "HealthPercent", "DefensePercent", "Speed",
+      "Attack", "Health", "Defense",
+    ]),
   });
 
   // Canonical main-stat values by gear level (in-game fixed values).
@@ -2105,6 +2110,13 @@
     }
 
     const derived = deriveFromSlots(snapshot.slots);
+    // A flat main cannot share its stat with a flat substat on the same
+    // piece (the game never rolls that combination, and Fribbels' prio
+    // would count both). Percent mains are unaffected.
+    const flatMainKey = FLAT_STAT_KEYS.find(function (key) { return FRIBBELS_FLAT_TYPE[key] === mainType; }) || null;
+    if (flatMainKey && derived.slots.some(function (slot) { return slot.kind === "flat" && slot.key === flatMainKey; })) {
+      throw new Error("Flat " + flatMainKey.toUpperCase() + " main cannot be combined with a Flat " + flatMainKey.toUpperCase() + " substat on the same gear.");
+    }
     const occupied = derived.slots.filter(function (slot) { return Boolean(slot.kind); });
     if (occupied.length !== MAX_BASE_SUBSTATS) {
       throw new Error("Fribbels sync needs exactly 4 substats — it discards +15 gear with fewer. This gear has " + occupied.length + ".");
