@@ -144,7 +144,7 @@
                 </table>
               </div>
               <p id="flat-note" class="flat-note" hidden></p>
-              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, each counted flat roll adds 8 points to the gear score and best-case score: a Good flat counts its base roll plus added rolls, a Fine flat counts only its base roll. The Bench stays at rolls × Target / roll. Click <strong>Useful</strong> on a substat to mark it useful: as soon as any slot is marked, this tab switches to useful scoring (useful points and total, useful Bench for the marked count, useful reachability); unmark all slots to return to raw scoring. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
+              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, every flat counts by Fribbels' GS coefficients × estimated value (per roll: Flat ATK ≈3.55, Flat DEF ≈4.83, Flat HP ≈3.20; base roll plus added rolls). The Bench stays at rolls × Target / roll. Click <strong>Useful</strong> on a substat to mark it useful: as soon as any slot is marked, this tab switches to useful scoring (useful points and total, useful Bench for the marked count, useful reachability); unmark all slots to return to raw scoring. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
             </div>
 
             <div class="side-column">
@@ -234,7 +234,7 @@
                   </table>
                 </div>
                 <div id="unit-summary" class="useful-summary" aria-live="polite"></div>
-                <p class="hint">Useful points count only substats in this unit's useful set. Flats follow the existing Lv 85 Good/Fine rules (Good: base roll + added rolls × 8; Fine: base roll only × 8) and only when the flat itself is marked useful. Raw scores, benchmarks and reachability on the other tabs are unchanged.</p>
+                <p class="hint">Useful points count only substats in this unit's useful set. Flats count base + added rolls at Fribbels' coefficients (Lv 85) and only when the flat itself is marked useful. Raw scores, benchmarks and reachability on the other tabs are unchanged.</p>
               </div>
               <div class="side-column">
                 <section class="reach-panel sheet-panel">
@@ -354,7 +354,7 @@
               </div>
               <div id="mod-gem-live" class="modgem-live"></div>
               <div id="mod-plan" class="mod-plan"></div>
-              <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a mod-added Fine flat gives +8 gear score. One gem per gear; the % → % conversion table also has a variant where an unmarked flat is marked Fine at the same time (+8), and so does the Flat → % table when another unmarked flat is on the gear. When Calculator slots are marked Useful, this tab mirrors that useful mode (useful GS, best useful conversion, useful tables); absent targets are projected as useful — a modded-in line can be marked Useful — so swapping out an unmarked line for an absent stat counts the new line's full points; otherwise everything here is raw.</p>
+              <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a mod-added flat adds that kind's base-roll GS points (Flat DEF 4.83 / Flat ATK 3.55 / Flat HP 3.20). One gem per gear. When Calculator slots are marked Useful, this tab mirrors that useful mode (useful GS, best useful conversion, useful tables); absent targets are projected as useful — a modded-in line can be marked Useful — so swapping out an unmarked line for an absent stat counts the new line's full points; otherwise everything here is raw.</p>
             </div>
             <div class="modgem-conversion-column" id="modgem-conversions"></div>
           </div>
@@ -393,7 +393,7 @@
                     <tr><td>SPD</td><td>2.000</td><td>2.000</td><td>8.00</td><td>10.00</td></tr>
                     <tr><td>Crit Chance %</td><td>1.600 <span class="muted">(8/5)</span></td><td>1.600 <span class="muted">(8/5)</span></td><td>8.00</td><td>9.60</td></tr>
                     <tr><td>Crit Damage %</td><td>1.143 <span class="muted">(8/7)</span></td><td>1.143 <span class="muted">(8/7)</span></td><td>8.00</td><td>9.14</td></tr>
-                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: each counted flat roll adds 8 to gear score — Good: base roll + added rolls; Fine: base roll only; none: no effect</td></tr>
+                    <tr><td>Flat ATK / HP / DEF</td><td colspan="4" class="muted">Lv 85 only: every flat roll adds Fribbels-coefficient points (per roll: ATK ≈3.55, DEF ≈4.83, HP ≈3.20), base roll plus added rolls</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -438,10 +438,10 @@
                 <li><strong>Reachability</strong> = current score + remaining rolls × max roll value ≥ benchmark.</li>
                 <li>The Lv 85 average: <code>(5×6.00 + 6.00 + 6.29 + 6.40) ÷ 8 = 213/35 ≈ 6.0857 ≈ 6.08</code>. Target / roll accepts decimals and fractions such as <code>213/35</code> (stored reduced); the small <code>≈</code> readout beside a fraction box is display-only — calculations use the precise fraction.</li>
                 <li>The Lv 88 target is derived from the Lv 85 target: <code>T88 = T85 + 854029/645120</code> (the average reforge gain per roll, since Lv 88 gear cannot be reforged — its target must cover the Lv 85 post-reforge total). The Default profile therefore starts at ≈7.4038 for Lv 88.</li>
-                <li>Main stats and set bonuses are not part of the weighted scores. On Lv 85, a marked flat adds 8 points to the gear score per counted roll: <strong>Good</strong> counts its base roll plus every roll added into that flat; <strong>Fine</strong> counts only its base roll, so added rolls give no further bonus. Unmarked (<strong>none</strong>) flats count for nothing. The Bench values are unchanged by flats. Lv 88 ignores flats.</li>
-                <li>Examples: a Good flat with no added rolls adds 8, with one added roll 16, with two 24; a Fine flat adds 8 no matter how many rolls land on it. The bonus also applies to best-case scores, so the reachability verdict is unchanged.</li>
-                <li>Each flat has its own category — none, Good or Fine — and marked flats stack: Good ATK and Fine HP add 16 to gear score before added rolls.</li>
-                <li>A roll can land on a present flat stat: it uses one of the nine rolls but adds no weighted substat value. A mod conversion that turns a % stat into a Fine flat gives +8 gear score; converting away a Good or Fine flat removes its +8 bonus.</li>
+                <li>Main stats and set bonuses are not part of the weighted scores. On Lv 85, every flat adds Fribbels-coefficient points × estimated value per roll (base roll plus added rolls): Flat ATK ≈3.55/roll, Flat DEF ≈4.83/roll, Flat HP ≈3.20/roll. The Bench values are unchanged by flats. Lv 88 ignores flats.</li>
+                <li>Examples: a Flat ATK with no added rolls adds ≈3.55, with two added rolls ≈10.65; a Flat DEF base roll adds ≈4.83. The flat points also apply to best-case scores, so the reachability verdict is unchanged.</li>
+                <li>Flats stack across kinds: a Flat ATK and a Flat HP base roll add ≈6.75 to gear score before added rolls.</li>
+                <li>A roll can land on a present flat stat: it uses one of the nine rolls and adds that flat's per-roll points. A mod conversion that turns a % stat into a flat adds the new flat's base-roll points; converting a flat away removes its counted points.</li>
               </ul>
             </article>
 
@@ -449,9 +449,9 @@
               <h3>Useful substat model</h3>
               <ul class="notes-list">
                 <li>A <strong>unit</strong> is a named hero/build with a set of useful substats (the 8 scoring stats, plus flat ATK/HP/DEF). Units are managed on the <strong>Useful</strong> tab and are independent of Target profiles; the active Target profile still supplies Target / roll.</li>
-                <li><strong>Useful GS</strong> counts points only from useful substats. The <strong>useful Bench</strong> depends on n, the number of useful lines on the gear: <code>Target / roll × (n + stage/3)</code>. At +15 this is <code>Target / roll × (5 + n)</code> — 36.48 / 42.56 / 48.64 / 54.72 GS at the default 6.08 for n = 1–4. Useful best case assumes every remaining roll lands on a useful substat at maximum value, and cannot gain at all when no useful line is present (or only a Fine flat is useful).</li>
+                <li><strong>Useful GS</strong> counts points only from useful substats. The <strong>useful Bench</strong> depends on n, the number of useful lines on the gear: <code>Target / roll × (n + stage/3)</code>. At +15 this is <code>Target / roll × (5 + n)</code> — 36.48 / 42.56 / 48.64 / 54.72 GS at the default 6.08 for n = 1–4. Useful best case assumes every remaining roll lands on a useful substat at maximum value, and cannot gain at all when no useful line is present.</li>
                 <li>Expected useful GS at +15 spreads the 5 enhancement rolls uniformly over the gear's occupied substats — with 4 substats that is 2.25 expected rolls per useful line, so enhancement rolls that miss useful lines add nothing to Useful GS.</li>
-                <li>Useful flats follow the existing Lv 85 Good/Fine rules and must themselves be marked useful; Lv 88 flats never count. Raw scoring on the Calculator tab is unaffected.</li>
+                <li>Useful flats count base + added rolls at Fribbels' coefficients (Lv 85) and must themselves be marked useful; Lv 88 flats never count.</li>
                 <li><strong>Fribbels prio:</strong> a unit may carry a prio config (weights −1…3 per stat plus base ATK/HP/DEF, imported from Fribbels or typed in). The Calculator then shows the gear's subs-only prio live during enhancement plus a best-case +15 projection. Prio = Σ (stat ÷ max-roll denominator) × weight, rounded per piece; flat stats convert via the unit's base stats. Sets and (in this view) the main stat never count. The <strong>Prio</strong> tab lists every Fribbels hero's build prio, recomputed live from Fribbels' backend (main stat included, like Fribbels).</li>
                 <li>The Greater mod gem (Lv 85 only) is also projected per conversion category on the Useful tab, scored by useful delta — the change in useful points of the affected lines — with each table using the useful Bench for its post-conversion useful line count. Its Off/Same/Any selector shares the Mod gem tab's setting.</li>
               </ul>
@@ -476,8 +476,8 @@
                 <li>Lv 85 only. <strong>Off</strong> excludes the gem; <strong>Same stat</strong> rerolls one substat into itself; <strong>Any stat</strong> also allows a stat not already on the gear.</li>
                 <li>Any substat still at <strong>one base roll</strong> can be the source — percentage or flat, good or bad. An added roll of any kind disqualifies it; the sheet switches to another eligible substat.</li>
                 <li>Same-stat mods keep the higher value. Crit Chance is a valid target (Greater 2–4, worth 6.40 pts at Lv 85).</li>
-                <li>Targets are empty percentage stats, SPD, Crit Damage and Crit Chance, plus flat ATK / HP / DEF not already on the gear. A mod conversion to a <strong>Fine flat stat</strong> gives +8 gear score for the flat's base roll.</li>
-                <li>An <strong>unmarked</strong> flat at one base roll can also be modded into a <strong>Fine</strong> flat: gear score rises by 8 for the newly counted base roll. A flat already marked Good or Fine cannot be the source. The Mod gem tables also offer this +8 on top of the best <strong>% → %</strong> gain when such a flat is on the gear, and on top of the best <strong>Flat → %</strong> gain when <em>another</em> unmarked flat is on the gear (the converted flat itself cannot be the one marked Fine).</li>
+                <li>Targets are empty percentage stats, SPD, Crit Damage and Crit Chance, plus flat ATK / HP / DEF not already on the gear. A mod conversion to a flat stat gives that kind's base-roll GS points (Flat DEF 4.83 / Flat ATK 3.55 / Flat HP 3.20).</li>
+                <li>A flat at one base roll can be converted away like any other source; converting it removes its counted base-roll points. There is no separate marking-Fine conversion — flats already count their base roll.</li>
                 <li>The projection is calculated live in the <strong>Mod gem</strong> tab at the gear's current stage, with full precision — rounding happens only for display. When Calculator slots are marked Useful, the Mod gem tab mirrors the useful calculation (best useful conversion and useful-scored tables, respecting Off/Same/Any); otherwise it is raw.</li>
               </ul>
             </article>

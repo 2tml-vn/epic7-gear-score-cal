@@ -499,14 +499,14 @@
     return Array.isArray(usefulStats) && usefulStats.indexOf(kind + ":" + key) !== -1;
   }
 
-  // Points a flat contributes under the existing Good/Fine rules (Lv 85 only).
+  // Points a useful flat contributes (Lv 85 only): Fribbels coefficients ×
+  // estimated flat value. Every present flat counts regardless of the old
+  // Good/Fine/none category, which no longer affects scoring.
   function usefulFlatPoints(profile, key, flats, flatRolls, usefulStats) {
     if (!profile || profile.level !== 85) return 0;
     if (!isUsefulStat(usefulStats, "flat", key)) return 0;
-    const category = flatCategory(flats && flats[key]);
-    if (category === "good") return (1 + flatRollCount(flatRolls, key)) * profile.maxRollPoints;
-    if (category === "fine") return profile.maxRollPoints;
-    return 0;
+    if (!flats || !flats[key] || !flats[key].present) return 0;
+    return (1 + flatRollCount(flatRolls, key)) * flatGsPerRoll(profile, key);
   }
 
   // Useful-only score for a gear: weighted points of useful %/SPD lines plus
@@ -549,8 +549,7 @@
   }
 
   // Rolls that actually count toward useful points: base + added rolls on
-  // useful % lines; on useful flats, Good counts added rolls, Fine counts
-  // only its base roll, unmarked counts nothing (Lv 85 only).
+  // useful % lines; on useful flats, base + added rolls (Lv 85 only).
   function countedUsefulRolls(profile, slots, usefulStats) {
     if (!Array.isArray(slots)) return 0;
     return slots.reduce(function (sum, slot) {
@@ -558,10 +557,7 @@
       const added = Array.isArray(slot.rolls) ? slot.rolls.length : 0;
       if (slot.kind === "pct") return sum + 1 + added;
       if (!profile || profile.level !== 85) return sum;
-      const category = normalizeFlatCategory(slot.category, slot.good);
-      if (category === "good") return sum + 1 + added;
-      if (category === "fine") return sum + 1;
-      return sum;
+      return sum + 1 + added;
     }, 0);
   }
 
@@ -571,8 +567,7 @@
     return slots.some(function (slot) {
       if (!slot || !slot.kind || !isUsefulStat(usefulStats, slot.kind, slot.key)) return false;
       if (slot.kind === "pct") return true;
-      return Boolean(profile) && profile.level === 85 &&
-        normalizeFlatCategory(slot.category, slot.good) === "good";
+      return Boolean(profile) && profile.level === 85;
     });
   }
 
@@ -603,10 +598,7 @@
       if (!isUsefulStat(usefulStats, slot.kind, slot.key)) return sum;
       if (slot.kind === "pct") return sum + perLineRolls * meanGsPerRoll(profile, slot.key);
       if (profile.level !== 85) return sum;
-      const category = normalizeFlatCategory(slot.category, slot.good);
-      if (category === "good") return sum + perLineRolls * profile.maxRollPoints;
-      if (category === "fine") return sum + profile.maxRollPoints;
-      return sum;
+      return sum + perLineRolls * flatGsPerRoll(profile, slot.key);
     }, 0);
   }
 
@@ -931,9 +923,17 @@
   }
 
   // Every marked flat contributes a Bench component, in ATK / HP / DEF order.
+  // (Legacy: scoring no longer gates on marks — see presentFlatKeys.)
   function countedFlatKeys(flats) {
     return FLAT_STAT_KEYS.filter(function (key) {
       return flatCategory(flats && flats[key]) !== "none";
+    });
+  }
+
+  // Every present flat counts toward GS (Fribbels-faithful), in ATK/HP/DEF order.
+  function presentFlatKeys(flats) {
+    return FLAT_STAT_KEYS.filter(function (key) {
+      return Boolean(flats && flats[key] && flats[key].present);
     });
   }
 
@@ -1034,14 +1034,11 @@
     return { stats: stats, plusThree: plusThree, flats: flats, flatRolls: flatRolls, slots: normalized };
   }
 
-  // Flat ATK / HP / DEF only exist on Lv 85 Epic in this app. Their numeric
-  // value is irrelevant: each counted flat roll adds the maximum points of a
-  // percentage roll (8 on Lv 85) to the gear score, because that roll cannot
-  // land on a scoring substat. The Bench itself stays at rolls × target.
-  //
-  // A Good flat counts its base roll plus every roll added into it. A Fine
-  // flat counts only its base roll. Unmarked flats and their rolls count for
-  // nothing. Every marked flat contributes, and the components stack.
+  // Flat ATK / HP / DEF score on Lv 85 Epic in this app (Lv 88 ignores
+  // flats, as before; benchmarks are unchanged). Every present flat counts
+  // at Fribbels' GS coefficients × its estimated value (suggested per-roll
+  // value × roll count), regardless of the legacy Good/Fine/none category,
+  // which no longer affects scoring. The Bench itself stays rolls × target.
   function flatRollCount(flatRolls, key) {
     const n = Number(flatRolls && flatRolls[key]);
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
@@ -1049,31 +1046,27 @@
 
   function resolveFlatAdjustment(profile, flatCount, perRoll, flatRolls, flats) {
     if (!profile || profile.level !== 85) return 0;
-    const points = profile.maxRollPoints;
-    return countedFlatKeys(flats).reduce(function (sum, key) {
-      const category = flatCategory(flats && flats[key]);
-      const added = category === "good" ? flatRollCount(flatRolls, key) : 0;
-      return sum + (1 + added) * points;
+    return presentFlatKeys(flats).reduce(function (sum, key) {
+      return sum + (1 + flatRollCount(flatRolls, key)) * flatGsPerRoll(profile, key);
     }, 0);
   }
 
-  // One score component per marked flat, in ATK / HP / DEF order.
+  // One score component per present flat, in ATK / HP / DEF order.
   function flatAdjustmentParts(profile, flats, flatRolls, perRoll) {
     if (!profile || profile.level !== 85) return [];
-    const points = profile.maxRollPoints;
-    return countedFlatKeys(flats).map(function (key) {
-      const category = flatCategory(flats && flats[key]);
-      const added = category === "good" ? flatRollCount(flatRolls, key) : 0;
+    return presentFlatKeys(flats).map(function (key) {
+      const added = flatRollCount(flatRolls, key);
       const detail = added
         ? "base roll + " + added + " added " + (added === 1 ? "roll" : "rolls")
-        : category === "fine" ? "base roll only" : "base roll";
+        : "base roll";
+      const points = (1 + added) * flatGsPerRoll(profile, key);
       return {
         key: key,
-        category: category,
-        good: category === "good",
-        label: FLAT_LABELS[key] + " (" + (category === "good" ? "Good" : "Fine") + ") " + detail,
+        category: flatCategory(flats && flats[key]),
+        good: false,
+        label: FLAT_LABELS[key] + " " + detail,
         added: added,
-        points: (1 + added) * points,
+        points: points,
       };
     });
   }
@@ -1118,7 +1111,6 @@
     const added = plusThree || {};
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
-    const flatPoints = profile.maxRollPoints;
 
     const sources = [];
     STATS.forEach(function (stat) {
@@ -1146,7 +1138,7 @@
         label: FLAT_LABELS[key],
         category: flatCategory(flat),
         value: 0,
-        points: 0,
+        points: flatGsPerRoll(profile, key),
         isFlat: true,
       });
     });
@@ -1196,59 +1188,41 @@
       });
     });
 
-    // A mod conversion that adds a flat always adds the maximum points of a
-    // percentage roll to the gear score, even when flats are already present.
-    // A plain flat -> flat reroll has no score gain and is skipped; marking a
-    // flat Fine is handled separately below.
+    // A mod conversion that adds a flat adds that flat kind's base-roll GS
+    // points (Fribbels coefficients), even when flats are already present.
+    // The best absent kind wins (Def > Atk > Hp at Lv85 by per-roll points).
+    // A plain flat -> flat reroll has no score gain and is skipped.
     let bestFlat = null;
     if (mode === "any") {
+      let bestKind = emptyFlats[0] || null;
+      emptyFlats.forEach(function (key) {
+        if (bestKind == null || flatGsPerRoll(profile, key) > flatGsPerRoll(profile, bestKind)) bestKind = key;
+      });
       sources.forEach(function (source) {
-        if (source.isFlat || !emptyFlats.length) return;
+        if (source.isFlat || !bestKind) return;
         if (bestFlat) return;
         bestFlat = {
           sourceKey: source.key,
           sourceLabel: source.label,
           sourceValue: source.value,
           sourcePoints: source.points,
-          targetKey: emptyFlats[0],
-          targetLabel: FLAT_LABELS[emptyFlats[0]],
+          targetKey: bestKind,
+          targetLabel: FLAT_LABELS[bestKind],
           targetValue: 0,
           targetPoints: 0,
-          scoreBonus: flatPoints,
+          scoreBonus: flatGsPerRoll(profile, bestKind),
           points: 0,
         };
       });
     }
 
-    // An unmarked flat can be modded into a Fine flat: the same flat stays,
-    // but its base roll now adds the maximum percentage-roll points to the
-    // gear score. This is a same-stat conversion, so both Same stat and Any
-    // stat modes allow it.
-    let bestFine = null;
-    sources.forEach(function (source) {
-      if (!source.isFlat || source.category !== "none") return;
-      if (bestFine) return;
-      bestFine = {
-        sourceKey: source.key,
-        sourceLabel: source.label,
-        sourceValue: 0,
-        sourcePoints: 0,
-        targetKey: source.key,
-        targetLabel: FLAT_LABELS[source.key] + " (Fine)",
-        targetValue: 0,
-        targetPoints: 0,
-        scoreBonus: flatPoints,
-        points: 0,
-      };
-    });
-
-    if (!bestScore && !bestFlat && !bestFine) return null;
-    const primary = bestScore || bestFlat || bestFine;
+    if (!bestScore && !bestFlat) return null;
+    const primary = bestScore || bestFlat;
     return Object.assign({}, primary, {
       score: bestScore,
       flat: bestFlat,
-      fine: bestFine,
-      scoreBonus: bestFlat ? bestFlat.scoreBonus : bestFine ? bestFine.scoreBonus : 0,
+      fine: null,
+      scoreBonus: bestFlat ? bestFlat.scoreBonus : 0,
       eligibleKeys: sources.map(function (source) { return source.key; }),
     });
   }
@@ -1263,7 +1237,6 @@
     const added = plusThree || {};
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
-    const flatPoints = profile.maxRollPoints;
 
     const pctSources = STATS.filter(function (stat) {
       const rolls = Array.isArray(added[stat.key]) ? added[stat.key] : [];
@@ -1282,35 +1255,18 @@
       const rolls = Number(flatAdded[key]);
       return Boolean(flat && flat.present) && !(Number.isFinite(rolls) && rolls > 0);
     }).map(function (key, index) {
-      const category = flatCategory(flatValues[key]);
       return {
         key: key,
         label: FLAT_LABELS[key],
-        category: category,
-        points: 0,
+        category: flatCategory(flatValues[key]),
+        points: flatGsPerRoll(profile, key),
         index: index,
-        rank: category === "good" ? 0 : category === "fine" ? 1 : 2,
       };
     });
-    // Prefer a marked flat as the source so converting it away removes its
-    // base-roll score bonus; an unmarked flat has no bonus to remove. Good is
-    // preferred over Fine, then ATK / HP / DEF order is kept.
-    flatSources.sort(function (a, b) { return a.rank - b.rank || a.index - b.index; });
-    const sourceCategory = flatSources.length ? flatSources[0].category : "none";
-    const removedBonus = sourceCategory === "none" ? 0 : flatPoints;
-    const unmarkedFlats = flatSources.filter(function (source) {
-      return source.category === "none";
-    });
-    // Unmarked flats regardless of added rolls, in ATK / HP / DEF order. Only
-    // the % → % + Fine flat case uses this list: marking such a flat Fine
-    // counts its base roll (+8) while its added rolls still count for nothing,
-    // exactly as they did while unmarked.
-    const unmarkedFlatsAnyRolls = FLAT_STAT_KEYS.filter(function (key) {
-      return Boolean(flatValues[key] && flatValues[key].present) &&
-        flatCategory(flatValues[key]) === "none";
-    }).map(function (key) {
-      return { key: key, label: FLAT_LABELS[key] };
-    });
+    // Convert away the flat whose counted points are smallest, so the least
+    // score is lost; ties keep ATK / HP / DEF order.
+    flatSources.sort(function (a, b) { return a.points - b.points || a.index - b.index; });
+    const removedBonus = flatSources.length ? flatSources[0].points : 0;
     const emptyStats = STATS.filter(function (stat) {
       return Boolean(GREATER_MOD_MAX[stat.kind]) && parseValue(values[stat.key]) === 0;
     }).map(function (stat) {
@@ -1359,61 +1315,29 @@
       });
     }
 
-    // A flat becomes a scoring stat while another unmarked flat on the gear
-    // is also marked Fine: the new stat's points are gained, a marked
-    // source flat's bonus is removed, and the other flat's base roll newly
-    // counts. The other flat may carry added rolls; they count for nothing
-    // either way. Best over source x empty target x other flat.
-    if (flatSources.length && emptyStats.length) {
-      let best = null;
-      flatSources.forEach(function (source) {
-        const sourceBonus = source.category === "none" ? 0 : flatPoints;
-        emptyStats.forEach(function (target) {
-          unmarkedFlatsAnyRolls.forEach(function (other) {
-            if (other.key === source.key) return;
-            const delta = target.points - sourceBonus + flatPoints;
-            if (best && delta <= best.delta + 1e-9) return;
-            best = { source: source, target: target, other: other, delta: delta, sourceBonus: sourceBonus };
-          });
-        });
-      });
-      if (best) {
-        out.push({
-          key: "flatToPctFineFlat",
-          label: "Flat stat → % + Flat → Fine flat stat",
-          sourceLabel: best.source.label,
-          targetLabel: best.target.label,
-          scoreDelta: best.delta,
-          benchDelta: 0,
-          bestCaseBonus: 0,
-          sourceFlatKey: best.source.key,
-          flatBonusRemoved: best.sourceBonus,
-          flatBonusAdded: flatPoints,
-          detail: (best.sourceBonus
-            ? "Score −" + fmt(best.sourceBonus) + " (flat bonus removed) · "
-            : "") + "+" + fmt(best.target.points) + " pts (flat → %) · +" + fmt(flatPoints) +
-            " (" + best.other.label + " marked Fine)",
-        });
-      }
-    }
-
-    // A scoring stat becomes a Fine flat: the source's points disappear and
-    // the new flat's base roll adds its maximum roll value to the score.
+    // A scoring stat becomes a flat: the source's points disappear and the
+    // new flat's base roll adds that kind's Fribbels GS points. The absent
+    // kind with the most base-roll points wins (Def > Atk > Hp at Lv85).
     if (pctSources.length && absentFlats.length) {
       let source = pctSources[0];
       pctSources.forEach(function (stat) {
         if (stat.points < source.points) source = stat;
       });
+      let targetFlat = absentFlats[0];
+      absentFlats.forEach(function (f) {
+        if (flatGsPerRoll(profile, f.key) > flatGsPerRoll(profile, targetFlat.key)) targetFlat = f;
+      });
+      const bonus = flatGsPerRoll(profile, targetFlat.key);
       out.push({
         key: "pctToFlat",
-        label: "% → Fine flat stat",
+        label: "% → flat stat",
         sourceLabel: source.label,
-        targetLabel: absentFlats[0].label + " (Fine)",
-        scoreDelta: flatPoints - source.points,
+        targetLabel: targetFlat.label,
+        scoreDelta: bonus - source.points,
         benchDelta: 0,
         bestCaseBonus: 0,
-        flatBonusAdded: flatPoints,
-        detail: "Score +" + fmt(flatPoints) + " (fine flat added) · −" + fmt(source.points) + " pts",
+        flatBonusAdded: bonus,
+        detail: "Score +" + fmt(bonus) + " (flat added) · −" + fmt(source.points) + " pts",
       });
     }
 
@@ -1446,41 +1370,7 @@
           bestCaseBonus: 0,
           detail: "Score +" + fmt(best.gain) + " pts",
         });
-
-        // The same % → % conversion with an unmarked flat on the gear also
-        // marked Fine: the best % → % gain plus the flat's counted base roll.
-        // The flat may carry added rolls; they count for nothing either way.
-        if (unmarkedFlatsAnyRolls.length) {
-          out.push({
-            key: "pctToPctFineFlat",
-            label: "% → % + Flat → Fine flat stat",
-            sourceLabel: best.source.label,
-            targetLabel: best.target.label,
-            scoreDelta: best.gain + flatPoints,
-            benchDelta: 0,
-            bestCaseBonus: 0,
-            flatBonusAdded: flatPoints,
-            detail: "Score +" + fmt(best.gain) + " pts (% → %) · +" + fmt(flatPoints) +
-              " (" + unmarkedFlatsAnyRolls[0].label + " marked Fine)",
-          });
-        }
       }
-    }
-    // An unmarked flat becomes a Fine flat: its base roll now adds the
-    // maximum percentage-roll points to the gear score.
-    if (unmarkedFlats.length) {
-      const source = unmarkedFlats[0];
-      out.push({
-        key: "flatToFine",
-        label: "Flat stat → Fine flat stat",
-        sourceLabel: source.label,
-        targetLabel: FLAT_LABELS[source.key] + " (Fine)",
-        scoreDelta: flatPoints,
-        benchDelta: 0,
-        bestCaseBonus: 0,
-        flatBonusAdded: flatPoints,
-        detail: "Score +" + fmt(flatPoints) + " (fine flat base roll)",
-      });
     }
     return out;
   }
@@ -1501,7 +1391,6 @@
     const values = stats || {};
     const flatValues = flats || {};
     const flatAdded = flatRolls || {};
-    const flatPoints = profile.maxRollPoints;
     const currentUseful = computeUsefulScore(profile, values, plusThree, flatValues, flatAdded, useful).total;
     if (absentTargetsUseful) {
       const extended = useful.slice();
@@ -1530,17 +1419,16 @@
         usefulPoints: isUsefulStat(useful, "pct", stat.key) ? points : 0,
       };
     });
-    const countedFlat = function (category) { return category === "good" || category === "fine" ? flatPoints : 0; };
+    const countedFlat = function (key) { return flatGsPerRoll(profile, key); };
     const flatSources = FLAT_STAT_KEYS.filter(function (key) {
       const flat = flatValues[key];
       const rolls = Number(flatAdded[key]);
       return Boolean(flat && flat.present) && !(Number.isFinite(rolls) && rolls > 0);
     }).map(function (key) {
-      const category = flatCategory(flatValues[key]);
       return {
-        key: key, label: FLAT_LABELS[key], category: category,
-        points: countedFlat(category),
-        usefulPoints: isUsefulStat(useful, "flat", key) ? countedFlat(category) : 0,
+        key: key, label: FLAT_LABELS[key], category: flatCategory(flatValues[key]),
+        points: countedFlat(key),
+        usefulPoints: isUsefulStat(useful, "flat", key) ? countedFlat(key) : 0,
       };
     });
     const emptyStats = STATS.filter(function (stat) {
@@ -1555,12 +1443,6 @@
     const absentFlats = FLAT_STAT_KEYS.filter(function (key) {
       return !(flatValues[key] && flatValues[key].present);
     });
-    const unmarkedFlats = flatSources.filter(function (s) { return s.category === "none"; });
-    const unmarkedAnyRolls = FLAT_STAT_KEYS.filter(function (key) {
-      const flat = flatValues[key];
-      return Boolean(flat && flat.present) && flatCategory(flat) === "none";
-    });
-
     const existingCount =
       STATS.filter(function (stat) { return parseValue(values[stat.key]) > 0; }).length +
       FLAT_STAT_KEYS.filter(function (key) { return Boolean(flatValues[key] && flatValues[key].present); }).length;
@@ -1617,43 +1499,16 @@
       }));
     }
 
-    // Flat -> % plus marking another unmarked flat Fine (Any only): best
-    // useful delta over source x empty target x other unmarked flat.
-    if (isAny && flatSources.length && emptyStats.length && unmarkedAnyRolls.length) {
-      let bestCombo = null;
-      flatSources.forEach(function (source) {
-        emptyStats.forEach(function (target) {
-          unmarkedAnyRolls.forEach(function (otherKey) {
-            if (otherKey === source.key) return;
-            const usefulDelta = target.usefulPoints - source.usefulPoints +
-              (isUsefulStat(useful, "flat", otherKey) ? flatPoints : 0);
-            const rawDelta = target.points - source.points + flatPoints;
-            if (!bestCombo || usefulDelta > bestCombo.usefulDelta + 1e-9 ||
-                (Math.abs(usefulDelta - bestCombo.usefulDelta) <= 1e-9 && rawDelta > bestCombo.rawDelta + 1e-9)) {
-              bestCombo = { source: source, target: target, otherKey: otherKey, usefulDelta: usefulDelta, rawDelta: rawDelta };
-            }
-          });
-        });
-      });
-      if (bestCombo) {
-        const b = bestCombo;
-        out.push(finish({
-          key: "flatToPctFineFlat", label: "Flat stat \u2192 % + Flat \u2192 Fine flat stat",
-          sourceLabel: b.source.label, targetLabel: b.target.label,
-          usefulDelta: b.usefulDelta,
-          detail: "Useful " + (b.usefulDelta >= 0 ? "+" : "") + fmt(b.usefulDelta) + " pts (" + b.source.label + " \u2192 " + b.target.label + "; " + FLAT_LABELS[b.otherKey] + " marked Fine)",
-        }, function (modStats, modFlats) {
-          modFlats[b.source.key].present = false;
-          modStats[b.target.key] = "1";
-          modFlats[b.otherKey] = Object.assign({}, modFlats[b.otherKey], { present: true, category: "fine" });
-        }));
-      }
-    }
-
-    // % -> Fine flat (Any only): a useful absent flat is preferred as the
-    // target; the source losing the fewest useful points wins.
+    // % -> flat (Any only): a useful absent flat is preferred as the target
+    // (highest base-roll points among preferred kinds); the source losing
+    // the fewest useful points wins.
     if (isAny && pctSources.length && absentFlats.length) {
-      const targetFlat = absentFlats.find(function (key) { return isUsefulStat(useful, "flat", key); }) || absentFlats[0];
+      const usefulFlats = absentFlats.filter(function (key) { return isUsefulStat(useful, "flat", key); });
+      const candidates = usefulFlats.length ? usefulFlats : absentFlats;
+      let targetFlat = candidates[0];
+      candidates.forEach(function (key) {
+        if (flatGsPerRoll(profile, key) > flatGsPerRoll(profile, targetFlat)) targetFlat = key;
+      });
       let bestSource = pctSources[0];
       pctSources.forEach(function (source) {
         if (source.usefulPoints < bestSource.usefulPoints - 1e-9 ||
@@ -1661,15 +1516,15 @@
           bestSource = source;
         }
       });
-      const usefulDelta = (isUsefulStat(useful, "flat", targetFlat) ? flatPoints : 0) - bestSource.usefulPoints;
+      const usefulDelta = (isUsefulStat(useful, "flat", targetFlat) ? flatGsPerRoll(profile, targetFlat) : 0) - bestSource.usefulPoints;
       out.push(finish({
-        key: "pctToFlat", label: "% \u2192 Fine flat stat",
-        sourceLabel: bestSource.label, targetLabel: FLAT_LABELS[targetFlat] + " (Fine)",
+        key: "pctToFlat", label: "% \u2192 flat stat",
+        sourceLabel: bestSource.label, targetLabel: FLAT_LABELS[targetFlat],
         usefulDelta: usefulDelta,
-        detail: "Useful " + (usefulDelta >= 0 ? "+" : "") + fmt(usefulDelta) + " pts (" + bestSource.label + " \u2192 " + FLAT_LABELS[targetFlat] + " Fine)",
+        detail: "Useful " + (usefulDelta >= 0 ? "+" : "") + fmt(usefulDelta) + " pts (" + bestSource.label + " \u2192 " + FLAT_LABELS[targetFlat] + ")",
       }, function (modStats, modFlats) {
         delete modStats[bestSource.key];
-        modFlats[targetFlat] = { present: true, category: "fine" };
+        modFlats[targetFlat] = { present: true };
       }));
     }
 
@@ -1708,36 +1563,7 @@
         }, function (modStats) {
           if (!b.sameKey) { delete modStats[b.source.key]; modStats[b.target.key] = "1"; }
         }));
-
-        // % -> % plus marking an unmarked flat Fine (Any only).
-        if (isAny && unmarkedAnyRolls.length) {
-          const flatKey = unmarkedAnyRolls.find(function (key) { return isUsefulStat(useful, "flat", key); }) || unmarkedAnyRolls[0];
-          const comboDelta = b.usefulDelta + (isUsefulStat(useful, "flat", flatKey) ? flatPoints : 0);
-          out.push(finish({
-            key: "pctToPctFineFlat", label: "% \u2192 % + Flat \u2192 Fine flat stat",
-            sourceLabel: b.source.label, targetLabel: b.target.label,
-            usefulDelta: comboDelta,
-            detail: "Useful +" + fmt(comboDelta) + " pts (" + b.source.label + " \u2192 " + b.target.label + "; " + FLAT_LABELS[flatKey] + " marked Fine)",
-          }, function (modStats, modFlats) {
-            if (!b.sameKey) { delete modStats[b.source.key]; modStats[b.target.key] = "1"; }
-            modFlats[flatKey] = Object.assign({}, modFlats[flatKey], { present: true, category: "fine" });
-          }));
-        }
       }
-    }
-
-    // Flat -> Fine flat (both modes): prefer a useful flat as the source.
-    if (unmarkedFlats.length) {
-      const source = unmarkedFlats.find(function (s) { return isUsefulStat(useful, "flat", s.key); }) || unmarkedFlats[0];
-      const usefulDelta = isUsefulStat(useful, "flat", source.key) ? flatPoints : 0;
-      out.push(finish({
-        key: "flatToFine", label: "Flat stat \u2192 Fine flat stat",
-        sourceLabel: source.label, targetLabel: source.label + " (Fine)",
-        usefulDelta: usefulDelta,
-        detail: "Useful " + (usefulDelta >= 0 ? "+" : "") + fmt(usefulDelta) + " pts (" + source.label + " marked Fine)",
-      }, function (modStats, modFlats) {
-        modFlats[source.key] = Object.assign({}, modFlats[source.key], { present: true, category: "fine" });
-      }));
     }
     return out;
   }
@@ -1874,11 +1700,31 @@
   });
 
   // Suggested per-roll flat values (medians from a real Fribbels export);
-  // used only to prefill the sync modal's flat inputs.
+  // used to prefill the sync modal's flat inputs and to estimate flat
+  // values for GS (the Calculator stores no numeric flat values).
   const FRIBBELS_FLAT_SUGGESTED_PER_ROLL = Object.freeze({
     85: Object.freeze({ atk: 40, hp: 180, def: 30 }),
     88: Object.freeze({ atk: 34, hp: 218, def: 30 }),
   });
+
+  // Fribbels GS flat coefficients (ItemDb.calculateWss): GS points per flat
+  // point, as exact fractions of its decimal literals
+  // (Atk 3.46/39, Def 4.99/31, Hp 3.09/174).
+  const FRIBBELS_FLAT_GS_COEFF = Object.freeze({
+    atk: 173 / 1950,
+    def: 499 / 3100,
+    hp: 103 / 5800,
+  });
+
+  // Estimated GS points of one flat roll of the given kind at this level:
+  // suggested per-roll value × Fribbels coefficient. Lv85: Atk ≈3.55,
+  // Def ≈4.83, Hp ≈3.20. Returns 0 outside the Lv85 flat gate (see
+  // flatGsGate) — callers decide level handling; this helper is level-aware
+  // only through the suggestion table.
+  function flatGsPerRoll(profile, key) {
+    if (!profile || !FRIBBELS_FLAT_GS_COEFF[key]) return 0;
+    return fribbelsFlatSuggestion(profile.level, key, 1) * FRIBBELS_FLAT_GS_COEFF[key];
+  }
 
   const FRIBBELS_STAT_TYPE = Object.freeze({
     atk: "AttackPercent", hp: "HealthPercent", def: "DefensePercent",
@@ -2274,6 +2120,8 @@
     countBadFlats: countBadFlats,
     goodFlatKey: goodFlatKey,
     countedFlatKeys: countedFlatKeys,
+    presentFlatKeys: presentFlatKeys,
+    flatGsPerRoll: flatGsPerRoll,
     normalizeFlats: normalizeFlats,
     normalizeFlatRolls: normalizeFlatRolls,
     countFlatRolls: countFlatRolls,

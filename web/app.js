@@ -54,6 +54,7 @@
     usefulBenchmark,
     PRIO_KEYS,
     computePrio,
+    flatGsPerRoll,
     prioConfigFromFribbelsHero,
     prioBuildForHero,
     prioInputFromGear,
@@ -403,10 +404,6 @@
         '<input type="number" min="0" step="0.1" inputmode="decimal" placeholder="custom" ' +
         'data-role="slot-value" data-slot="' + i + '" aria-label="Custom base value for slot ' + (i + 1) + '">' +
         '<span class="flat-tag-marker" hidden>base roll</span>' +
-        '<button class="slot-good" type="button" data-role="slot-good" data-slot="' + i +
-        '" aria-pressed="false" title="Good: base roll and added rolls lower every Bench">Good</button>' +
-        '<button class="slot-fine" type="button" data-role="slot-fine" data-slot="' + i +
-        '" aria-pressed="false" title="Fine: only the base roll lowers every Bench">Fine</button>' +
         '<button class="slot-useful" type="button" data-role="slot-useful" data-slot="' + i +
         '" aria-pressed="false" title="Mark useful: Calculator switches to useful scoring for marked substats">Useful</button>' +
         '<span class="value-projection" hidden></span>' +
@@ -493,32 +490,12 @@
         : stat ? stat.label : "";
       suffixEl.textContent = stat ? stat.suffix : "";
       const marker = tr.querySelector(".flat-tag-marker");
-      const good = tr.querySelector('[data-role="slot-good"]');
-      const fine = tr.querySelector('[data-role="slot-fine"]');
       const usefulBtn = tr.querySelector('[data-role="slot-useful"]');
       const projection = tr.querySelector(".value-projection");
-      const category = normalizeFlatCategory(slot.category, slot.good);
 
       base.hidden = !isPct;
       input.hidden = !isPct;
       marker.hidden = !isFlat;
-      good.hidden = !isFlat;
-      fine.hidden = !isFlat;
-      good.classList.toggle("is-active", category === "good");
-      good.setAttribute("aria-pressed", String(category === "good"));
-      fine.classList.toggle("is-active", category === "fine");
-      fine.setAttribute("aria-pressed", String(category === "fine"));
-      good.disabled = fine.disabled = !isFlat || profile.key !== "epic85";
-      good.title = profile.key !== "epic85"
-        ? "Flat stats only apply to Lv 85 gear"
-        : category === "good"
-        ? "Clear the Good marker (back to none)"
-        : "Mark Good: base roll and added rolls lower every Bench";
-      fine.title = profile.key !== "epic85"
-        ? "Flat stats only apply to Lv 85 gear"
-        : category === "fine"
-        ? "Clear the Fine marker (back to none)"
-        : "Mark Fine: only the base roll lowers every Bench";
       if (usefulBtn) {
         const marked = Boolean(slot.kind && slot.useful);
         usefulBtn.hidden = !slot.kind;
@@ -548,13 +525,13 @@
         projection.hidden = true;
       }
 
-      const rowsSig = profile.key + "|" + slot.kind + "|" + slot.key + "|" + slot.rolls.join(",") + "|" + category;
+      const rowsSig = profile.key + "|" + slot.kind + "|" + slot.key + "|" + slot.rolls.join(",");
       const container = tr.querySelector('[data-role="slot-rolls"]');
       if (chipSignatures[i] !== rowsSig) {
         chipSignatures[i] = rowsSig;
         const options = isPct ? rollOptions(profile, slot.key) : [];
-        const flatTag = category === "good" ? "GOOD" : category === "fine" ? "FINE" : "FLAT";
-        const flatClass = category === "good" ? "" : category === "fine" ? " is-fine" : " is-flat";
+        const flatTag = "FLAT";
+        const flatClass = " is-flat";
         container.innerHTML = slot.rolls
           .map(function (roll, index) {
             if (isFlat) {
@@ -674,7 +651,6 @@
           label: "Slot " + (index + 1) + " · " + slotLabel(slot),
           value: roll,
           flat: slot.kind === "flat",
-          category: normalizeFlatCategory(slot.category, slot.good),
         });
       });
     });
@@ -682,13 +658,9 @@
       ? entries
           .map(function (entry) {
             const classes = "log-entry" +
-              (entry.flat ? " is-flat" : "") +
-              (entry.flat && entry.category === "good" ? " is-good" : "") +
-              (entry.flat && entry.category === "fine" ? " is-fine" : "");
+              (entry.flat ? " is-flat" : "");
             const value = entry.flat
-              ? '<span class="log-value">' +
-                (entry.category === "good" ? "GOOD" : entry.category === "fine" ? "FINE" : "FLAT") +
-                "</span>"
+              ? '<span class="log-value">FLAT</span>'
               : '<span class="log-value">+' + fmt(parseValue(entry.value)) + "</span>";
             return (
               '<span class="' + classes + '">' +
@@ -856,11 +828,8 @@
 
   function flatSlotPoints(profile, slot) {
     if (!profile || profile.level !== 85 || slot.kind !== "flat") return 0;
-    const category = normalizeFlatCategory(slot.category, slot.good);
     const added = Array.isArray(slot.rolls) ? slot.rolls.length : 0;
-    if (category === "good") return (1 + added) * profile.maxRollPoints;
-    if (category === "fine") return profile.maxRollPoints;
-    return 0;
+    return (1 + added) * flatGsPerRoll(profile, slot.key);
   }
 
   const PRIO_LABELS = { atk: "Atk", hp: "Hp", def: "Def", spd: "Spd", cc: "Cr", cd: "Cd", eff: "Eff", er: "Res" };
@@ -1059,7 +1028,7 @@
         return (
           '<tr class="' + (isUseful ? "is-useful" : "") + '">' +
           "<td>" + (i + 1) + "</td>" +
-          "<td>" + escapeHtml(slotLabel(slot)) + (slot.kind === "flat" && slot.category && slot.category !== "none" ? ' <span class="muted">(' + escapeHtml(slot.category) + ")</span>" : "") + "</td>" +
+          "<td>" + escapeHtml(slotLabel(slot)) + "</td>" +
           '<td class="' + (isUseful ? "useful-yes" : "") + '">' + (!slot.kind ? "—" : isUseful ? "Useful" : "—") + "</td>" +
           "<td>" + fmt(usefulPoints) + ' <span class="muted">(' + rolls + ")</span></td>" +
           "<td>" + fmt(rawPoints) + "</td>" +
@@ -1120,7 +1089,7 @@
     } else if (canGain) {
       els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3). Best-case useful GS = current useful GS + " + fmt(profile.maxRollPoints) + " pts per remaining roll (" + remaining + " to +15), assuming every remaining roll lands on a useful substat at maximum value.";
     } else {
-      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3). No remaining enhancement roll can add useful GS (no useful % line present, or only a Fine flat is useful), so useful best case stays at the current useful GS.";
+      els.usefulReachNote.textContent = "Useful Bench = Target / roll × (useful lines + stage/3). No remaining enhancement roll can add useful GS (no useful line present), so useful best case stays at the current useful GS.";
     }
     renderUsefulModGem(profile, data, displayStage, unit);
   }
@@ -1227,8 +1196,7 @@
     });
     FLAT_STAT_KEYS.forEach(function (key) {
       if (data.flats[key] && data.flats[key].present && data.flatRolls[key] === 0) {
-        const cat = normalizeFlatCategory(data.flats[key].category, data.flats[key].good);
-        eligible.push(FLAT_LABELS[key] + " (" + (cat === "none" ? "none, " : "") + "base roll only)");
+        eligible.push(FLAT_LABELS[key] + " (base roll only)");
       }
     });
 
@@ -1308,23 +1276,15 @@
         fmt(gearScore + gem.flat.scoreBonus) + "</strong> after mod</span>" +
         "</div>";
     }
-    if (gem && gem.fine) {
-      live +=
-        '<div class="modgem-live-row">' +
-        "<span>Score points <strong>+" + fmt(gem.fine.scoreBonus) + "</strong></span>" +
-        "<span>Gear score <strong>" + fmt(gearScore) + "</strong> → <strong>" +
-        fmt(gearScore + gem.fine.scoreBonus) + "</strong> after mod (flat → Fine)</span>" +
-        "</div>";
-    }
-    if (!gem || (!gem.score && !gem.flat && !gem.fine)) {
+    if (!gem || (!gem.score && !gem.flat)) {
       live += '<div class="modgem-live-empty">' + reason + "</div>";
     }
     els.modGemLive.innerHTML = live;
 
     if (gem) {
       const modeText = state.modGemMode === "same" ? "Same stat" : "Any stat";
-      const flatOnly = !gem.score && (gem.flat || gem.fine);
-      const bonus = gem.flat ? gem.flat.scoreBonus : gem.fine ? gem.fine.scoreBonus : 0;
+      const flatOnly = !gem.score && gem.flat;
+      const bonus = gem.flat ? gem.flat.scoreBonus : 0;
       const gain = flatOnly ? "+" + fmt(bonus) + " pts" : "+" + fmt(gem.points) + " pts";
       els.modPlan.innerHTML =
         '<div class="mod-plan-head"><strong>Greater mod gem · ' + modeText +
@@ -1412,7 +1372,7 @@
       });
       if (conv.flatBonusAdded) {
         parts.push({
-          label: conv.key === "flatToFine" || conv.key === "pctToPctFineFlat" || conv.key === "flatToPctFineFlat" ? "mod: flat marked Fine" : "mod: fine flat added",
+          label: "mod: flat added",
           points: conv.flatBonusAdded,
         });
       }
@@ -1657,11 +1617,8 @@
     FLAT_STAT_KEYS.forEach(function (key) {
       const flat = data.flats[key];
       if (!flat || !flat.present) return;
-      const category = normalizeFlatCategory(flat.category, flat.good);
       const rolls = Number(data.flatRolls[key]) || 0;
-      const label = FLAT_LABELS[key] +
-        (category === "none" ? "" : " (" + (category === "good" ? "Good" : "Fine") + ")");
-      lines.push(label + " base roll" + (rolls ? " + " + rolls + " roll" + (rolls === 1 ? "" : "s") : ""));
+      lines.push(FLAT_LABELS[key] + " base roll" + (rolls ? " + " + rolls + " roll" + (rolls === 1 ? "" : "s") : ""));
     });
     return lines;
   }
@@ -1750,8 +1707,8 @@
     renderSlots(profile, score, usefulMode);
     els.flatNote.hidden = flatAdjustment === 0;
     els.flatNote.textContent = flatAdjustment > 0
-      ? "Each counted flat roll adds " + fmt(profile.maxRollPoints) +
-        " points to the gear score (Good: base roll plus added rolls; Fine: base roll only). Marked flats add " +
+      ? "Flats add Fribbels GS points (coefficient × estimated value; per roll: Flat ATK " + fmt(flatGsPerRoll(profile, "atk")) +
+        ", Flat DEF " + fmt(flatGsPerRoll(profile, "def")) + ", Flat HP " + fmt(flatGsPerRoll(profile, "hp")) + "). Flats add " +
         fmt(flatAdjustment) + " (" +
         flatParts.map(function (part) { return part.label + " = " + fmt(part.points); }).join("; ") + "). The Bench is unchanged."
       : "";
@@ -2532,19 +2489,6 @@
       const slot = state.slots[Number(usefulBtn.dataset.slot)];
       if (slot && slot.kind) {
         slot.useful = !slot.useful;
-        render();
-        scheduleSave();
-      }
-      return;
-    }
-    const categoryBtn = event.target.closest('[data-role="slot-good"], [data-role="slot-fine"]');
-    if (categoryBtn && !categoryBtn.disabled) {
-      const slot = state.slots[Number(categoryBtn.dataset.slot)];
-      if (slot && slot.kind === "flat") {
-        const wanted = categoryBtn.dataset.role === "slot-good" ? "good" : "fine";
-        // Each flat is independent: clicking a different category switches it,
-        // clicking the active one returns it to none.
-        slot.category = normalizeFlatCategory(slot.category, slot.good) === wanted ? "none" : wanted;
         render();
         scheduleSave();
       }
