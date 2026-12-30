@@ -52,6 +52,7 @@
     usefulModConversions,
     bestUsefulModConversion,
     usefulBenchmark,
+    countedTargetPerRoll,
     PRIO_KEYS,
     computePrio,
     flatGsPerRoll,
@@ -769,7 +770,9 @@
     rowsEl = rowsEl || els.reachRows;
     noteEl = noteEl || els.reachNote;
     function benchTitle(row) {
-      const base = row.rolls + " rolls × " + fmt(detail.target) + " = " + fmt(row.benchmark) + " Bench";
+      const base = detail.benchFormula
+        ? detail.benchFormula + " = " + fmt(row.benchmark) + " Bench"
+        : row.rolls + " rolls × " + fmt(detail.target) + " = " + fmt(row.benchmark) + " Bench";
       if (!detail.parts.length) return base;
       let text = base + "\nScore includes +" + fmt(detail.adjustment) + " from marked flats:";
       detail.parts.forEach(function (part) {
@@ -1057,7 +1060,13 @@
 
     const expectedRolls15 = expectedUsefulRolls(lines, occupied.length, 15);
     const expectedGs15 = expectedUsefulGs(profile, data.slots, unit.usefulStats, 15);
-    const benchCurrent = usefulBenchmark(profile, storedTargetFor(profile), displayStage, lines);
+    const countedSlots = data.slots.filter(function (s) {
+      return Boolean(s.kind) && isUsefulStat(unit.usefulStats, s.kind, s.key);
+    });
+    const countedTarget = countedTargetPerRoll(profile, countedSlots);
+    const benchCurrent = countedTarget != null
+      ? countedTarget * (lines + displayStage / 3)
+      : usefulBenchmark(profile, storedTargetFor(profile), displayStage, lines);
     const share = rawTotal > 0 ? (useful.total / rawTotal) * 100 : 0;
     els.unitSummary.innerHTML =
       "<span>Unit <strong>" + escapeHtml(unit.name) + "</strong></span>" +
@@ -1066,6 +1075,7 @@
       "<span>Expected useful rolls at +15 <strong>" + fmt(expectedRolls15) + "</strong></span>" +
       "<span>Expected useful GS at +15 <strong>" + fmt(expectedGs15) + "</strong></span>" +
       "<span>Useful share of raw GS <strong>" + share.toFixed(1) + "%</strong></span>" +
+      (countedTarget != null ? "<span>Counted target/roll <strong>" + fmt(countedTarget) + "</strong></span>" : "") +
       "<span>Bench at current stage <strong>" + fmt(benchCurrent) + "</strong></span>";
     const gp = gearPrioForUnit(profile, data, unit, displayStage);
     if (gp) {
@@ -1079,6 +1089,7 @@
       hasGear: occupied.length > 0,
       canGainUseful: canGain,
       usefulLines: lines,
+      countedTarget: countedTarget,
     });
     els.usefulReachRows.innerHTML = rows
       .map(function (row) {
@@ -1160,6 +1171,7 @@
         hasGear: true,
         canGainUseful: conv.canGainAfter,
         usefulLines: conv.usefulLinesAfter,
+        countedTarget: conv.countedTarget,
       });
       container.querySelector('[data-useful-modgem-rows="' + index + '"]').innerHTML = rows
         .map(function (row) {
@@ -1459,8 +1471,8 @@
       return;
     }
     const occupied = state.slots.filter(function (slot) { return Boolean(slot.kind); });
-    if (occupied.length !== SLOT_COUNT) {
-      flashStatus("Sync needs 4 substats", false);
+    if (occupied.length !== currentProfile().baseRolls) {
+      flashStatus("Sync needs " + currentProfile().baseRolls + " substats", false);
       return;
     }
     els.syncError.hidden = true;
@@ -1696,15 +1708,13 @@
     }
     setSelected(els.enhanceControl, "stage", displayStage, false);
     const occupiedCount = state.slots.filter(function (slot) { return Boolean(slot.kind); }).length;
-    const canSync = displayStage === 15 && occupiedCount === SLOT_COUNT && profile.key !== "heroic85";
+    const canSync = displayStage === 15 && occupiedCount === profile.baseRolls;
     els.syncToFribbels.disabled = !canSync;
     els.syncToFribbels.title = canSync
       ? "Send this +15 gear straight into Fribbels (Fribbels must be open with your save loaded)"
-      : profile.key === "heroic85"
-      ? "Fribbels sync is Epic gear only (it flags 3-substat Heroic gear invalid)"
       : displayStage !== 15
       ? "Only +15 gear can be synced to Fribbels"
-      : "Fribbels sync needs exactly 4 substats";
+      : "Fribbels sync needs exactly " + profile.baseRolls + " substats for " + profile.label;
     els.modGemControl.querySelectorAll("button").forEach(function (btn) {
       btn.disabled = profile.level !== 85;
       btn.title = profile.level !== 85 ? "Mod gems only apply to Lv 85 gear" : "";
@@ -1743,11 +1753,16 @@
 
     syncAddRollControls(profile, displayStage, score.total + flatAdjustment, usefulMode ? usefulCalc.total : null);
     renderRollLog();
+    const countedSlots = usefulMode
+      ? data.slots.filter(function (s) { return Boolean(s.kind) && markedStats.indexOf(s.kind + ":" + s.key) !== -1; })
+      : [];
+    const countedTarget = usefulMode ? countedTargetPerRoll(profile, countedSlots) : null;
     const reachRows = usefulMode
       ? buildUsefulReachability(profile, displayStage, usefulCalc.total, storedTargetFor(profile), {
           hasGear: occupiedCount > 0,
           canGainUseful: canGainUseful(profile, data.slots, markedStats),
           usefulLines: markedStats.length,
+          countedTarget: countedTarget,
         })
       : buildReachability(
           profile,
@@ -1761,10 +1776,14 @@
         );
     const reachDetail = usefulMode
       ? {
-          target: target,
+          target: countedTarget != null ? countedTarget : target,
+          benchFormula: countedTarget != null
+            ? "counted target " + fmt(countedTarget) + " × (" + markedStats.length + " counted + stage/3)"
+            : null,
           parts: [],
           adjustment: 0,
-          extraNote: "Count mode: only the " + markedStats.length + " counted substat(s) count; Bench = Target / roll × (counted + stage/3). Clear all Count marks to return to raw scoring.",
+          extraNote: "Count mode: only the " + markedStats.length + " counted substat(s) count; target/roll recalculated as their average (" +
+            (countedTarget != null ? fmt(countedTarget) : fmt(target)) + "), Bench = that × (counted + stage/3). Clear all Count marks to return to raw scoring.",
         }
       : {
           target: target,

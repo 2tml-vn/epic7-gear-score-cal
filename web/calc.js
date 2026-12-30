@@ -607,6 +607,28 @@
     return ((range.min + hi) / 2) * profile.weights[stat.key];
   }
 
+  // Recalculated target/roll for counted substats: the average of the
+  // counted kinds' expected GS per roll (scoring kinds via meanGsPerRoll;
+  // flats via flatGsPerRoll at Lv85 only, matching the Lv88 flat gate).
+  // Returns null when no counted kind contributes (callers fall back to
+  // the profile target).
+  function countedTargetPerRoll(profile, countedSlots) {
+    if (!profile || !Array.isArray(countedSlots)) return null;
+    let sum = 0;
+    let n = 0;
+    countedSlots.forEach(function (slot) {
+      if (!slot || !slot.kind) return;
+      if (slot.kind === "pct") {
+        sum += meanGsPerRoll(profile, slot.key);
+        n += 1;
+      } else if (slot.kind === "flat" && profile.level === 85) {
+        sum += flatGsPerRoll(profile, slot.key);
+        n += 1;
+      }
+    });
+    return n ? sum / n : null;
+  }
+
   // Expected useful GS at a stage for this gear's useful lines, assuming
   // average roll values and enhancement rolls spread uniformly over the
   // occupied substats (at +15 with 4 lines: 2.25 expected rolls per line).
@@ -652,7 +674,9 @@
       const rolls = rollsAt(profile, stage);
       const benchmark = opts.usefulLines == null
         ? benchmarkForRolls(perRoll, rolls, target)
-        : usefulBenchmark(profile, perRoll, stage, opts.usefulLines);
+        : (Number.isFinite(Number(opts.countedTarget)) && Number(opts.countedTarget) > 0
+            ? (Math.max(0, Math.min(4, Number(opts.usefulLines) || 0)) + Number(stage) / 3) * Number(opts.countedTarget)
+            : usefulBenchmark(profile, perRoll, stage, opts.usefulLines));
       const remaining = Math.max(0, rolls - currentRolls);
       if (stage < currentStage) {
         return { stage: stage, rolls: rolls, benchmark: benchmark, bestCase: null, remaining: 0, state: "past", reachable: null };
@@ -1500,6 +1524,9 @@
       const afterSlots = slotsFrom(modStats, modFlats);
       conv.canGainAfter = canGainUseful(profile, afterSlots, useful);
       conv.usefulLinesAfter = usefulLineCount(afterSlots, useful);
+      conv.countedTarget = countedTargetPerRoll(profile, afterSlots.filter(function (s) {
+        return isUsefulStat(useful, s.kind, s.key);
+      }));
       conv.projectedUsefulScore = currentUseful + conv.usefulDelta;
       return conv;
     }
@@ -2016,12 +2043,9 @@
     if (!profile) {
       throw new Error("Fribbels sync supports Lv 85/88 Epic gear only.");
     }
-    if (profile.key === "heroic85") {
-      // Fribbels flags +12 gear with fewer than 4 substats as invalid, which
-      // is every Heroic piece (3 base substats), so syncing it there would
-      // produce unusable gear. Heroic stays a Calculator/Bench profile only.
-      throw new Error("Fribbels sync is Epic gear only (Heroic 3-substat gear is flagged invalid in Fribbels).");
-    }
+    // Heroic pieces carry 3 substats; Fribbels' loader flags +12 gear with
+    // fewer than 4 substats (display level 0), but the piece and its stats
+    // still sync and store normally — see README note.
     const gearName = meta && meta.gear;
     if (FRIBBELS_GEAR_SLOTS.indexOf(gearName) === -1) {
       throw new Error("Pick a gear slot (Weapon, Helmet, Armor, Necklace, Ring, Boots).");
@@ -2044,8 +2068,8 @@
       throw new Error("Flat " + flatMainKey.toUpperCase() + " main cannot be combined with a Flat " + flatMainKey.toUpperCase() + " substat on the same gear.");
     }
     const occupied = derived.slots.filter(function (slot) { return Boolean(slot.kind); });
-    if (occupied.length !== MAX_BASE_SUBSTATS) {
-      throw new Error("Fribbels sync needs exactly 4 substats — it discards +15 gear with fewer. This gear has " + occupied.length + ".");
+    if (occupied.length !== profile.baseRolls) {
+      throw new Error("Fribbels sync needs exactly " + profile.baseRolls + " substats for " + profile.label + " — it discards +15 gear with fewer. This gear has " + occupied.length + ".");
     }
     const addedRolls = derived.slots.reduce(function (sum, slot) {
       return sum + (Array.isArray(slot.rolls) ? slot.rolls.length : 0);
@@ -2263,6 +2287,7 @@
     expectedUsefulGs: expectedUsefulGs,
     buildUsefulReachability: buildUsefulReachability,
     usefulBenchmark: usefulBenchmark,
+    countedTargetPerRoll: countedTargetPerRoll,
     round2: round2,
     fmt: fmt,
     weightLabel: weightLabel,
