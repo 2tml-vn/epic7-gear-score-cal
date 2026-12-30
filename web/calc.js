@@ -612,6 +612,32 @@
   // flats via flatGsPerRoll at Lv85 only, matching the Lv88 flat gate).
   // Returns null when no counted kind contributes (callers fall back to
   // the profile target).
+  // Per-kind breakdown behind countedTargetPerRoll, for display:
+  // [{kind, key, label, avg}] over the kinds that contribute (scoring kinds
+  // always; flats at Lv85 only, matching the Lv88 flat gate).
+  function countedTargetBreakdown(profile, countedSlots) {
+    if (!profile || !Array.isArray(countedSlots)) return [];
+    const out = [];
+    countedSlots.forEach(function (slot) {
+      if (!slot || !slot.kind) return;
+      if (slot.kind === "pct") {
+        const stat = STATS.find(function (s) { return s.key === slot.key; });
+        out.push({
+          kind: "pct", key: slot.key,
+          label: stat ? stat.label + stat.suffix : slot.key,
+          avg: meanGsPerRoll(profile, slot.key),
+        });
+      } else if (slot.kind === "flat" && profile.level === 85) {
+        out.push({
+          kind: "flat", key: slot.key,
+          label: FLAT_LABELS[slot.key],
+          avg: flatGsPerRoll(profile, slot.key),
+        });
+      }
+    });
+    return out;
+  }
+
   function countedTargetPerRoll(profile, countedSlots) {
     if (!profile || !Array.isArray(countedSlots)) return null;
     let sum = 0;
@@ -2288,6 +2314,7 @@
     buildUsefulReachability: buildUsefulReachability,
     usefulBenchmark: usefulBenchmark,
     countedTargetPerRoll: countedTargetPerRoll,
+    countedTargetBreakdown: countedTargetBreakdown,
     round2: round2,
     fmt: fmt,
     weightLabel: weightLabel,

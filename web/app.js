@@ -53,6 +53,7 @@
     bestUsefulModConversion,
     usefulBenchmark,
     countedTargetPerRoll,
+    countedTargetBreakdown,
     PRIO_KEYS,
     computePrio,
     flatGsPerRoll,
@@ -180,6 +181,7 @@
     modgemConversions: document.getElementById("modgem-conversions"),
     flatNote: document.getElementById("flat-note"),
     gearPrioBody: document.getElementById("gear-prio-body"),
+    effectiveTargetBody: document.getElementById("effective-target-body"),
     prioRefresh: document.getElementById("prio-refresh"),
     prioStatus: document.getElementById("prio-status"),
     prioSearch: document.getElementById("prio-search"),
@@ -871,6 +873,32 @@
     const current = computePrio(prioInputFromGear(profile, data, null), unit.prio.base, unit.prio.weights, { includeMain: false });
     const projected = prioProjection(profile, data, unit.prio, current, displayStage);
     return { current: current, projected: projected };
+  }
+
+  // Explicit effective target/roll box: profile target in raw mode, the
+  // counted-kinds average in count mode.
+  function renderEffectiveTarget(profile, usefulMode, countedSlots, countedTarget, displayStage, target) {
+    const body = els.effectiveTargetBody;
+    if (!body) return;
+    if (usefulMode && countedTarget != null) {
+      const breakdown = countedTargetBreakdown(profile, countedSlots);
+      const n = countedSlots.length;
+      body.innerHTML =
+        '<div class="prio-big">' + fmt(countedTarget) + ' <span class="muted">counted average · ' + n + " counted</span></div>" +
+        '<ul class="prio-breakdown">' +
+        breakdown.map(function (b) {
+          return "<li>" + escapeHtml(b.label) + " " + fmt(b.avg) + "</li>";
+        }).join("") +
+        "</ul>" +
+        "<div>Bench now: <strong>" + fmt(countedTarget * (n + displayStage / 3)) + "</strong> · at +15: <strong>" +
+        fmt(countedTarget * (n + 5)) + "</strong></div>";
+      return;
+    }
+    body.innerHTML =
+      '<div class="prio-big">' + fmt(target) + ' <span class="muted">profile target</span></div>' +
+      (usefulMode
+        ? '<p class="hint">Counted flats do not contribute to the average at Lv 88, so the profile target still applies.</p>'
+        : '<p class="hint">Mark Count on substats to recalculate the target/roll from the counted kinds.</p>');
   }
 
   function renderGearPrio(profile, data, displayStage) {
@@ -1792,6 +1820,7 @@
         };
     renderReach(reachRows, profile, displayStage, reachDetail);
     renderGearPrio(profile, data, displayStage);
+    renderEffectiveTarget(profile, usefulMode, countedSlots, countedTarget, displayStage, target);
     renderPrioTab();
     renderUsefulTab(profile, data, score, flatAdjustment, displayStage, target);
     renderModGemTab(profile, score, hasStats, displayStage, target, flatAdjustment, data, usefulMode, markedStats, usefulCalc);
