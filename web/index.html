@@ -64,6 +64,13 @@
               </div>
             </div>
             <div class="setup-group">
+              <span class="setup-label">Rarity</span>
+              <div class="segmented" id="rarity-control" role="group" aria-label="Gear rarity">
+                <button type="button" data-rarity="Epic" class="is-active" aria-pressed="true">Epic</button>
+                <button type="button" data-rarity="Heroic" aria-pressed="false">Heroic</button>
+              </div>
+            </div>
+            <div class="setup-group">
               <label class="setup-label" for="target-per-roll">Target / roll</label>
               <div class="target-input-row">
                 <input id="target-per-roll" class="target-input" type="text" placeholder="6.08 or 213/35" autocomplete="off" spellcheck="false" aria-label="Benchmark target per roll for this gear profile (decimal or fraction)" />
@@ -144,7 +151,7 @@
                 </table>
               </div>
               <p id="flat-note" class="flat-note" hidden></p>
-              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, every flat counts by Fribbels' GS coefficients × estimated value (per roll: Flat ATK ≈3.55, Flat DEF ≈4.83, Flat HP ≈3.20; base roll plus added rolls). The Bench stays at rolls × Target / roll. Click <strong>Useful</strong> on a substat to mark it useful: as soon as any slot is marked, this tab switches to useful scoring (useful points and total, useful Bench for the marked count, useful reachability); unmark all slots to return to raw scoring. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
+              <p class="hint">Four slots, in the order shown. Pick any substat — percentage or flat — into any slot; the order is yours. Type a base value or pick a BASE roll for percentage stats. Add <code>+3</code> rolls with the box above. On Lv 85, every flat counts by Fribbels' GS coefficients × estimated value (per roll: Flat ATK ≈3.55, Flat DEF ≈4.83, Flat HP ≈3.20; base roll plus added rolls). The Bench stays at rolls × Target / roll. Click <strong>Count</strong> on a substat to count it: as soon as any slot is counted, this tab switches to counted scoring (counted points and total, Bench = Target / roll × (counted + stage/3), counted reachability); uncount all slots to return to raw scoring. Hover a Bench number for the full calculation. Main stats and set bonuses are ignored.</p>
             </div>
 
             <div class="side-column">
@@ -354,7 +361,7 @@
               </div>
               <div id="mod-gem-live" class="modgem-live"></div>
               <div id="mod-plan" class="mod-plan"></div>
-              <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a mod-added flat adds that kind's base-roll GS points (Flat DEF 4.83 / Flat ATK 3.55 / Flat HP 3.20). One gem per gear. When Calculator slots are marked Useful, this tab mirrors that useful mode (useful GS, best useful conversion, useful tables); absent targets are projected as useful — a modded-in line can be marked Useful — so swapping out an unmarked line for an absent stat counts the new line's full points; otherwise everything here is raw.</p>
+              <p class="hint">Any substat can be the source — percentage or flat — as long as only its base roll is there. Targets include absent percentage stats, Crit Chance, and flat ATK / HP / DEF; a mod-added flat adds that kind's base-roll GS points (Flat DEF 4.83 / Flat ATK 3.55 / Flat HP 3.20). One gem per gear. When Calculator slots are marked Count, this tab mirrors that counted mode (counted GS, best useful conversion, useful tables); absent targets are projected as useful — a modded-in line can be marked Useful — so swapping out an uncounted line for an absent stat counts the new line's full points; otherwise everything here is raw.</p>
             </div>
             <div class="modgem-conversion-column" id="modgem-conversions"></div>
           </div>
@@ -478,7 +485,7 @@
                 <li>Same-stat mods keep the higher value. Crit Chance is a valid target (Greater 2–4, worth 6.40 pts at Lv 85).</li>
                 <li>Targets are empty percentage stats, SPD, Crit Damage and Crit Chance, plus flat ATK / HP / DEF not already on the gear. A mod conversion to a flat stat gives that kind's base-roll GS points (Flat DEF 4.83 / Flat ATK 3.55 / Flat HP 3.20).</li>
                 <li>A flat at one base roll can be converted away like any other source; converting it removes its counted base-roll points. There is no separate marking-Fine conversion — flats already count their base roll.</li>
-                <li>The projection is calculated live in the <strong>Mod gem</strong> tab at the gear's current stage, with full precision — rounding happens only for display. When Calculator slots are marked Useful, the Mod gem tab mirrors the useful calculation (best useful conversion and useful-scored tables, respecting Off/Same/Any); otherwise it is raw.</li>
+                <li>The projection is calculated live in the <strong>Mod gem</strong> tab at the gear's current stage, with full precision — rounding happens only for display. When Calculator slots are marked Count, the Mod gem tab mirrors the counted calculation (best useful conversion and useful-scored tables, respecting Off/Same/Any); otherwise it is raw.</li>
               </ul>
             </article>
           </div>

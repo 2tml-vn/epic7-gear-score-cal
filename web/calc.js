@@ -55,6 +55,11 @@
         spd: Object.freeze({ min: 2, max: 5 }), // 5 is rare
       })
     ),
+    heroic85: Object.freeze(
+      Object.assign({}, L85_COMMON_RANGES, {
+        spd: Object.freeze({ min: 1, max: 4 }), // 1 is rare
+      })
+    ),
     epic88: Object.freeze({
       pct: Object.freeze({ min: 5, max: 9 }),
       spd: Object.freeze({ min: 3, max: 5 }),
@@ -111,6 +116,20 @@
       system: "8-point",
       weights: L85_WEIGHTS,
     }),
+    heroic85: Object.freeze({
+      key: "heroic85",
+      level: 85,
+      rarity: "Heroic",
+      label: "Lv 85 Heroic",
+      // Heroic gear starts with 3 base rolls (8 total at +15). Its target
+      // mirrors the Epic 85 target (see targetProfilePerRoll); perRoll here
+      // is only the fallback default.
+      baseRolls: 3,
+      perRoll: 6.08,
+      maxRollPoints: 8,
+      system: "8-point",
+      weights: L85_WEIGHTS,
+    }),
     epic88: Object.freeze({
       key: "epic88",
       level: 88,
@@ -128,10 +147,11 @@
     }),
   });
 
-  function getProfile(level) {
+  function getProfile(level, rarity) {
     const lv = Number(level);
+    const rar = String(rarity || "").toLowerCase();
     if (lv === 88) return PROFILES.epic88;
-    if (lv === 85) return PROFILES.epic85;
+    if (lv === 85) return rar === "heroic" ? PROFILES.heroic85 : PROFILES.epic85;
     return null;
   }
 
@@ -367,7 +387,8 @@
     const epic85 = stored85 === null ? PROFILES.epic85.perRoll : stored85;
     // The Lv 88 target is always derived from Lv 85 (see
     // derivedEpic88PerRoll); any stored epic88 value is superseded.
-    return { epic85: epic85, epic88: derivedEpic88PerRoll(epic85) };
+    // Heroic 85 mirrors the Epic 85 target exactly.
+    return { epic85: epic85, epic88: derivedEpic88PerRoll(epic85), heroic85: epic85 };
   }
 
   // The Default profile carries any legacy {epic85, epic88} targets, or the
@@ -1991,9 +2012,15 @@
     if (!snapshot || typeof snapshot !== "object") {
       throw new Error("No gear to sync.");
     }
-    const profile = getProfile(snapshot.level);
+    const profile = getProfile(snapshot.level, snapshot.rarity);
     if (!profile) {
       throw new Error("Fribbels sync supports Lv 85/88 Epic gear only.");
+    }
+    if (profile.key === "heroic85") {
+      // Fribbels flags +12 gear with fewer than 4 substats as invalid, which
+      // is every Heroic piece (3 base substats), so syncing it there would
+      // produce unusable gear. Heroic stays a Calculator/Bench profile only.
+      throw new Error("Fribbels sync is Epic gear only (Heroic 3-substat gear is flagged invalid in Fribbels).");
     }
     const gearName = meta && meta.gear;
     if (FRIBBELS_GEAR_SLOTS.indexOf(gearName) === -1) {
@@ -2068,7 +2095,7 @@
       : fribbelsMainValue(profile.level, mainType);
 
     item.gear = gearName;
-    item.rank = "Epic";
+    item.rank = profile.rarity || "Epic";
     item.set = setName;
     item.enhance = 15;
     item.level = profile.level;

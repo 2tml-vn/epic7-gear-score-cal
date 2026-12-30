@@ -79,6 +79,7 @@
 
   const state = {
     level: 85,
+    rarity: "Epic",
     // User-named target profiles: each carries its own Target/roll pair, one
     // per gear level. Exactly one is active; switching it never touches the
     // gear (level, stage, slots, rolls), so it can happen mid-enhancement.
@@ -106,6 +107,7 @@
     formulaText: document.getElementById("formula-text"),
     profileChip: document.getElementById("profile-chip"),
     levelControl: document.getElementById("level-control"),
+    rarityControl: document.getElementById("rarity-control"),
     targetPerRoll: document.getElementById("target-per-roll"),
     targetPerRollApprox: document.getElementById("target-per-roll-approx"),
     enhanceControl: document.getElementById("enhance-control"),
@@ -240,7 +242,7 @@
   let prioRenderSig = "";
 
   function currentProfile() {
-    return getProfile(state.level);
+    return getProfile(state.level, state.rarity);
   }
 
   function activeTargetProfile() {
@@ -407,7 +409,7 @@
         'data-role="slot-value" data-slot="' + i + '" aria-label="Custom base value for slot ' + (i + 1) + '">' +
         '<span class="flat-tag-marker" hidden>base roll</span>' +
         '<button class="slot-useful" type="button" data-role="slot-useful" data-slot="' + i +
-        '" aria-pressed="false" title="Mark useful: Calculator switches to useful scoring for marked substats">Useful</button>' +
+        '" aria-pressed="false" title="Count this substat toward GS and the counted Bench">Count</button>' +
         '<span class="value-projection" hidden></span>' +
         "</div>" +
         '<div class="plus3-list" data-role="slot-rolls" data-slot="' + i + '"></div>' +
@@ -507,8 +509,8 @@
         usefulBtn.classList.toggle("is-active", marked);
         usefulBtn.setAttribute("aria-pressed", String(marked));
         usefulBtn.title = marked
-          ? "Useful: counted in useful scoring (click to unmark)"
-          : "Mark useful: Calculator switches to useful scoring for marked substats";
+          ? "Counted: included in GS and the counted Bench (click to unmark)"
+          : "Count this substat: GS and Bench then cover counted substats only";
       }
       tr.classList.toggle("is-useful", Boolean(slot.kind && slot.useful));
 
@@ -1429,6 +1431,7 @@
   function gearSnapshot() {
     return {
       level: state.level,
+      rarity: state.rarity,
       stage: state.stage,
       slots: state.slots.map(function (slot) {
         return {
@@ -1683,12 +1686,22 @@
       : null;
 
     setSelected(els.levelControl, "level", state.level, false);
+    if (els.rarityControl) {
+      els.rarityControl.querySelectorAll("button").forEach(function (btn) {
+        const disabled = state.level === 88 && btn.dataset.rarity === "Heroic";
+        btn.disabled = disabled;
+        btn.title = disabled ? "Lv 88 Heroic gear is not part of this model" : "";
+      });
+      setSelected(els.rarityControl, "rarity", state.rarity, true);
+    }
     setSelected(els.enhanceControl, "stage", displayStage, false);
     const occupiedCount = state.slots.filter(function (slot) { return Boolean(slot.kind); }).length;
-    const canSync = displayStage === 15 && occupiedCount === SLOT_COUNT;
+    const canSync = displayStage === 15 && occupiedCount === SLOT_COUNT && profile.key !== "heroic85";
     els.syncToFribbels.disabled = !canSync;
     els.syncToFribbels.title = canSync
       ? "Send this +15 gear straight into Fribbels (Fribbels must be open with your save loaded)"
+      : profile.key === "heroic85"
+      ? "Fribbels sync is Epic gear only (it flags 3-substat Heroic gear invalid)"
       : displayStage !== 15
       ? "Only +15 gear can be synced to Fribbels"
       : "Fribbels sync needs exactly 4 substats";
@@ -1717,7 +1730,7 @@
     renderProfileControls();
     els.rollCount.textContent = rollsAt(profile, displayStage) + " / " + totalRolls(profile);
     els.totalScore.textContent = fmt(usefulMode ? usefulCalc.total : score.total + flatAdjustment);
-    if (els.totalLabel) els.totalLabel.textContent = usefulMode ? "TOTAL USEFUL GS" : "TOTAL GEAR SCORE";
+    if (els.totalLabel) els.totalLabel.textContent = usefulMode ? "TOTAL COUNTED GS" : "TOTAL GEAR SCORE";
 
     renderSlots(profile, score, usefulMode);
     els.flatNote.hidden = flatAdjustment === 0;
@@ -1751,7 +1764,7 @@
           target: target,
           parts: [],
           adjustment: 0,
-          extraNote: "Useful mode: only the " + markedStats.length + " marked substat(s) count; clear all Useful marks to return to raw scoring.",
+          extraNote: "Count mode: only the " + markedStats.length + " counted substat(s) count; Bench = Target / roll × (counted + stage/3). Clear all Count marks to return to raw scoring.",
         }
       : {
           target: target,
@@ -1922,7 +1935,7 @@
       showProfileError("Lv 85 target must be a positive number or fraction (e.g. 227/35). Lv 88 is derived from it automatically.");
       return;
     }
-    const perRoll = { epic85: target85, epic88: derivedEpic88PerRoll(target85) };
+    const perRoll = { epic85: target85, epic88: derivedEpic88PerRoll(target85), heroic85: target85 };
     if (mode === "edit") {
       const targetProfile = state.targetProfiles.find(function (profile) { return profile.id === profileDialogTargetId; });
       if (!targetProfile) {
@@ -2183,6 +2196,7 @@
     const payload = {
       version: 5,
       level: state.level,
+      rarity: state.rarity,
       units: state.units.map(function (unit) {
         return {
           id: unit.id,
@@ -2293,6 +2307,8 @@
     if (!saved || typeof saved !== "object") return;
     const lv = Number(saved.level);
     if (lv === 85 || lv === 88) state.level = lv;
+    if (saved.rarity === "Epic" || saved.rarity === "Heroic") state.rarity = saved.rarity;
+    if (state.level === 88) state.rarity = "Epic";
     // Target profiles (v2), migrating a legacy v1 per-{epic85,epic88} save
     // into a Default profile carrying those values. Any legacy inventory in
     // the save is intentionally ignored and dropped on the next save.
@@ -2395,9 +2411,20 @@
     const btn = event.target.closest("button[data-level]");
     if (!btn || btn.disabled) return;
     state.level = Number(btn.dataset.level);
+    if (state.level === 88) state.rarity = "Epic";
     render();
     scheduleSave();
   });
+
+  if (els.rarityControl) {
+    els.rarityControl.addEventListener("click", function (event) {
+      const btn = event.target.closest("button[data-rarity]");
+      if (!btn || btn.disabled) return;
+      state.rarity = btn.dataset.rarity;
+      render();
+      scheduleSave();
+    });
+  }
 
   els.targetPerRoll.addEventListener("input", function (event) {
     const profile = currentProfile();
@@ -2413,6 +2440,7 @@
       if (epic85 !== null) {
         targetProfile.perRoll.epic85 = epic85;
         targetProfile.perRoll.epic88 = derivedEpic88PerRoll(epic85);
+        targetProfile.perRoll.heroic85 = epic85;
       }
     }
     syncApprox(event.target, els.targetPerRollApprox);
