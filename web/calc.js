@@ -676,17 +676,20 @@
     return sum / (breakdown.length + 5);
   }
 
-  // Lv88 flat-main penalty adjustment (GS points): an Lv88 Weapon/Helmet
-  // main is slightly below its reforged Lv85 counterpart (Atk 515 vs 525,
-  // Hp 2765 vs 2835; Armor 310 vs 310 = no difference). Returns the bench
-  // delta (negative) for the slot, or 0 when not applicable.
+  // Lv88 flat-main penalty (GS points to ADD to the Bench): an Lv88
+  // Weapon/Helmet main is slightly below its reforged Lv85 counterpart
+  // (Atk 515 vs 525, Hp 2765 vs 2835; Armor 310 vs 310 = no difference).
+  // GS itself is substats-only, while the Bench derives from the
+  // post-reforge total — so the substats must compensate for the weaker
+  // main, raising the Bench by the shortfall. Returns the positive bench
+  // delta for the slot, or 0 when not applicable.
   const REFORGED_MAIN_VALUES = Object.freeze({ Attack: 525, Health: 2835, Defense: 310 });
   function lv88FlatMainPenalty(slot) {
     const mainType = slot === "Weapon" ? "Attack" : slot === "Helmet" ? "Health" : null;
     if (!mainType) return 0;
     const key = mainType === "Attack" ? "atk" : "hp";
     const lv88Value = FRIBBELS_MAIN_VALUES[88][mainType];
-    return (lv88Value - REFORGED_MAIN_VALUES[mainType]) * FRIBBELS_FLAT_GS_COEFF[key];
+    return (REFORGED_MAIN_VALUES[mainType] - lv88Value) * FRIBBELS_FLAT_GS_COEFF[key];
   }
 
   function countedTargetPerRoll(profile, countedSlots) {

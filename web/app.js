@@ -255,7 +255,7 @@
     return getProfile(state.level, state.rarity);
   }
 
-  // Bench offset (negative) when the Lv88 flat-main penalty is applied
+  // Bench offset (positive: substats must compensate) when applied
   // for the selected Weapon/Helmet slot; 0 otherwise.
   function lv88PenaltyDelta() {
     return state.level === 88 && state.lv88MainPenaltyApply && state.lv88MainSlot
@@ -1777,7 +1777,7 @@
         els.lv88PenaltyNote.hidden = delta === 0;
         if (delta !== 0) {
           els.lv88PenaltyNote.textContent =
-            "Bench " + fmt(delta) + " GS (" + state.lv88MainSlot + " Lv88 flat main vs reforged Lv85)";
+            "Bench +" + fmt(delta) + " GS (" + state.lv88MainSlot + " Lv88 flat main below reforged Lv85 — substats must compensate)";
         }
       }
     }
