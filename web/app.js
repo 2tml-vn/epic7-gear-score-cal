@@ -54,6 +54,7 @@
     usefulBenchmark,
     countedTargetPerRoll,
     countedTargetBreakdown,
+    countedReforgeGainPerRoll,
     PRIO_KEYS,
     computePrio,
     flatGsPerRoll,
@@ -890,6 +891,9 @@
           return "<li>" + escapeHtml(b.label) + " " + fmt(b.avg) + "</li>";
         }).join("") +
         "</ul>" +
+        (profile.level === 88
+          ? "<div>+ reforge gain/roll <strong>" + fmt(countedReforgeGainPerRoll(profile, countedSlots)) + "</strong> <span class=\"muted\">(Lv85 average + reforge, like the Lv88 profile target)</span></div>"
+          : "") +
         "<div>Bench now: <strong>" + fmt(countedTarget * (n + displayStage / 3)) + "</strong> · at +15: <strong>" +
         fmt(countedTarget * (n + 5)) + "</strong></div>";
       return;

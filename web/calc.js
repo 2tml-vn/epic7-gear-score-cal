@@ -607,29 +607,56 @@
     return ((range.min + hi) / 2) * profile.weights[stat.key];
   }
 
+  // Expected reforge gain (GS points) per substat by kind category, from
+  // the Lv85 reforge table (tools/calculations.py): raw gain by enhancement
+  // rolls received, weighted by Binomial(5, 1/4) and the kind's GS weight.
+  // pct 3101/1024, spd 1279/512, cc 18/5, cd 145/56.
+  const REFORGE_RAW = Object.freeze({
+    pct: Object.freeze([1, 3, 4, 5, 7, 8]),
+    spd: Object.freeze([0, 1, 2, 3, 4, 4]),
+    cc: Object.freeze([1, 2, 3, 4, 5, 6]),
+    cd: Object.freeze([1, 2, 3, 4, 6, 7]),
+  });
+
+  function expectedReforgePoints() {
+    // Enhancement rolls landing on one specific substat ~ Binomial(5, 1/4).
+    const binom5 = [1, 5, 10, 10, 5, 1];
+    const weights = binom5.map(function (c, k) { return c * Math.pow(0.25, k) * Math.pow(0.75, 5 - k); });
+    const out = {};
+    Object.keys(REFORGE_RAW).forEach(function (cat) {
+      const stat = STATS.find(function (s) { return s.kind === cat; });
+      const w = stat ? PROFILES.epic85.weights[stat.key] : 1;
+      out[cat] = REFORGE_RAW[cat].reduce(function (sum, gain, k) { return sum + weights[k] * gain * w; }, 0);
+    });
+    return out;
+  }
+
   // Recalculated target/roll for counted substats: the average of the
-  // counted kinds' expected GS per roll (scoring kinds via meanGsPerRoll;
-  // flats via flatGsPerRoll at Lv85 only, matching the Lv88 flat gate).
+  // counted kinds' expected GS per roll. At Lv88 the basis is the Lv85
+  // average plus the counted kinds' average reforge gain spread over the
+  // counted rolls at +15 (ΣE/(n+5)) — mirroring the profile derivation
+  // T88 = T85 + 854029/645120. Flats contribute at Lv85 only (Lv88 gate).
   // Returns null when no counted kind contributes (callers fall back to
   // the profile target).
   // Per-kind breakdown behind countedTargetPerRoll, for display:
-  // [{kind, key, label, avg}] over the kinds that contribute (scoring kinds
-  // always; flats at Lv85 only, matching the Lv88 flat gate).
+  // [{kind, key, label, avg, cat}] over the kinds that contribute (scoring
+  // kinds always; flats at Lv85 only). At Lv88, avg is the Lv85 basis value.
   function countedTargetBreakdown(profile, countedSlots) {
     if (!profile || !Array.isArray(countedSlots)) return [];
+    const basis = profile.level === 88 ? PROFILES.epic85 : profile;
     const out = [];
     countedSlots.forEach(function (slot) {
       if (!slot || !slot.kind) return;
       if (slot.kind === "pct") {
         const stat = STATS.find(function (s) { return s.key === slot.key; });
         out.push({
-          kind: "pct", key: slot.key,
+          kind: "pct", key: slot.key, cat: stat ? stat.kind : "pct",
           label: stat ? stat.label + stat.suffix : slot.key,
-          avg: meanGsPerRoll(profile, slot.key),
+          avg: meanGsPerRoll(basis, slot.key),
         });
       } else if (slot.kind === "flat" && profile.level === 85) {
         out.push({
-          kind: "flat", key: slot.key,
+          kind: "flat", key: slot.key, cat: "flat",
           label: FLAT_LABELS[slot.key],
           avg: flatGsPerRoll(profile, slot.key),
         });
@@ -638,21 +665,24 @@
     return out;
   }
 
+  // Reforge gain per counted roll at Lv88 (0 at Lv85): ΣE[kind] / (n+5)
+  // over the contributing counted kinds.
+  function countedReforgeGainPerRoll(profile, countedSlots) {
+    if (!profile || profile.level !== 88) return 0;
+    const breakdown = countedTargetBreakdown(profile, countedSlots);
+    if (!breakdown.length) return 0;
+    const expected = expectedReforgePoints();
+    const sum = breakdown.reduce(function (acc, b) { return acc + (expected[b.cat] || 0); }, 0);
+    return sum / (breakdown.length + 5);
+  }
+
   function countedTargetPerRoll(profile, countedSlots) {
-    if (!profile || !Array.isArray(countedSlots)) return null;
-    let sum = 0;
-    let n = 0;
-    countedSlots.forEach(function (slot) {
-      if (!slot || !slot.kind) return;
-      if (slot.kind === "pct") {
-        sum += meanGsPerRoll(profile, slot.key);
-        n += 1;
-      } else if (slot.kind === "flat" && profile.level === 85) {
-        sum += flatGsPerRoll(profile, slot.key);
-        n += 1;
-      }
-    });
-    return n ? sum / n : null;
+    const breakdown = countedTargetBreakdown(profile, countedSlots);
+    if (!breakdown.length) return null;
+    const avg = breakdown.reduce(function (sum, b) { return sum + b.avg; }, 0) / breakdown.length;
+    return profile.level === 88
+      ? avg + countedReforgeGainPerRoll(profile, countedSlots)
+      : avg;
   }
 
   // Expected useful GS at a stage for this gear's useful lines, assuming
@@ -2315,6 +2345,7 @@
     usefulBenchmark: usefulBenchmark,
     countedTargetPerRoll: countedTargetPerRoll,
     countedTargetBreakdown: countedTargetBreakdown,
+    countedReforgeGainPerRoll: countedReforgeGainPerRoll,
     round2: round2,
     fmt: fmt,
     weightLabel: weightLabel,
