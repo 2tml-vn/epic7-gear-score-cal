@@ -55,6 +55,7 @@
     countedTargetPerRoll,
     countedTargetBreakdown,
     countedReforgeGainPerRoll,
+    lv88FlatMainPenalty,
     PRIO_KEYS,
     computePrio,
     flatGsPerRoll,
@@ -83,6 +84,8 @@
   const state = {
     level: 85,
     rarity: "Epic",
+    lv88MainSlot: null,
+    lv88MainPenaltyApply: false,
     // User-named target profiles: each carries its own Target/roll pair, one
     // per gear level. Exactly one is active; switching it never touches the
     // gear (level, stage, slots, rolls), so it can happen mid-enhancement.
@@ -111,6 +114,9 @@
     profileChip: document.getElementById("profile-chip"),
     levelControl: document.getElementById("level-control"),
     rarityControl: document.getElementById("rarity-control"),
+    lv88SlotControl: document.getElementById("lv88-slot-control"),
+    lv88PenaltyApply: document.getElementById("lv88-penalty-apply"),
+    lv88PenaltyNote: document.getElementById("lv88-penalty-note"),
     targetPerRoll: document.getElementById("target-per-roll"),
     targetPerRollApprox: document.getElementById("target-per-roll-approx"),
     enhanceControl: document.getElementById("enhance-control"),
@@ -247,6 +253,14 @@
 
   function currentProfile() {
     return getProfile(state.level, state.rarity);
+  }
+
+  // Bench offset (negative) when the Lv88 flat-main penalty is applied
+  // for the selected Weapon/Helmet slot; 0 otherwise.
+  function lv88PenaltyDelta() {
+    return state.level === 88 && state.lv88MainPenaltyApply && state.lv88MainSlot
+      ? lv88FlatMainPenalty(state.lv88MainSlot)
+      : 0;
   }
 
   function activeTargetProfile() {
@@ -1122,6 +1136,7 @@
       canGainUseful: canGain,
       usefulLines: lines,
       countedTarget: countedTarget,
+      benchDelta: lv88PenaltyDelta(),
     });
     els.usefulReachRows.innerHTML = rows
       .map(function (row) {
@@ -1204,6 +1219,7 @@
         canGainUseful: conv.canGainAfter,
         usefulLines: conv.usefulLinesAfter,
         countedTarget: conv.countedTarget,
+        benchDelta: lv88PenaltyDelta(),
       });
       container.querySelector('[data-useful-modgem-rows="' + index + '"]').innerHTML = rows
         .map(function (row) {
@@ -1447,7 +1463,7 @@
         data.flats,
         {
           scoreDelta: conv.scoreDelta,
-          benchDelta: conv.benchDelta,
+          benchDelta: conv.benchDelta + lv88PenaltyDelta(),
           bestCaseBonus: conv.bestCaseBonus,
         }
       );
@@ -1738,6 +1754,33 @@
       });
       setSelected(els.rarityControl, "rarity", state.rarity, true);
     }
+    if (els.lv88SlotControl) {
+      const at88 = state.level === 88;
+      els.lv88SlotControl.querySelectorAll("button").forEach(function (btn) {
+        btn.disabled = !at88;
+        btn.title = at88 ? "" : "Lv88 flat main penalty applies at Lv 88 only";
+      });
+      setSelected(els.lv88SlotControl, "lv88slot", state.lv88MainSlot || "", true);
+      if (els.lv88PenaltyApply) {
+        const canApply = at88 && Boolean(state.lv88MainSlot);
+        els.lv88PenaltyApply.disabled = !canApply;
+        els.lv88PenaltyApply.classList.toggle("is-active", Boolean(state.lv88MainPenaltyApply));
+        els.lv88PenaltyApply.setAttribute("aria-pressed", String(Boolean(state.lv88MainPenaltyApply)));
+        els.lv88PenaltyApply.title = !at88
+          ? "Lv88 flat main penalty applies at Lv 88 only"
+          : !state.lv88MainSlot
+          ? "Pick Weapon or Helmet first"
+          : "Adjust every Bench by the Lv88-vs-reforged main difference";
+      }
+      if (els.lv88PenaltyNote) {
+        const delta = lv88PenaltyDelta();
+        els.lv88PenaltyNote.hidden = delta === 0;
+        if (delta !== 0) {
+          els.lv88PenaltyNote.textContent =
+            "Bench " + fmt(delta) + " GS (" + state.lv88MainSlot + " Lv88 flat main vs reforged Lv85)";
+        }
+      }
+    }
     setSelected(els.enhanceControl, "stage", displayStage, false);
     const occupiedCount = state.slots.filter(function (slot) { return Boolean(slot.kind); }).length;
     const canSync = displayStage === 15 && occupiedCount === profile.baseRolls;
@@ -1789,12 +1832,14 @@
       ? data.slots.filter(function (s) { return Boolean(s.kind) && markedStats.indexOf(s.kind + ":" + s.key) !== -1; })
       : [];
     const countedTarget = usefulMode ? countedTargetPerRoll(profile, countedSlots) : null;
+    const penaltyDelta = lv88PenaltyDelta();
     const reachRows = usefulMode
       ? buildUsefulReachability(profile, displayStage, usefulCalc.total, storedTargetFor(profile), {
           hasGear: occupiedCount > 0,
           canGainUseful: canGainUseful(profile, data.slots, markedStats),
           usefulLines: markedStats.length,
           countedTarget: countedTarget,
+          benchDelta: penaltyDelta,
         })
       : buildReachability(
           profile,
@@ -1804,7 +1849,8 @@
           storedTargetFor(profile),
           flatCount,
           data.flatRolls,
-          data.flats
+          data.flats,
+          { benchDelta: penaltyDelta }
         );
     const reachDetail = usefulMode
       ? {
@@ -2249,6 +2295,8 @@
       version: 5,
       level: state.level,
       rarity: state.rarity,
+      lv88MainSlot: state.lv88MainSlot,
+      lv88MainPenaltyApply: Boolean(state.lv88MainPenaltyApply),
       units: state.units.map(function (unit) {
         return {
           id: unit.id,
@@ -2361,6 +2409,10 @@
     if (lv === 85 || lv === 88) state.level = lv;
     if (saved.rarity === "Epic" || saved.rarity === "Heroic") state.rarity = saved.rarity;
     if (state.level === 88) state.rarity = "Epic";
+    if (saved.lv88MainSlot === "Weapon" || saved.lv88MainSlot === "Helmet") {
+      state.lv88MainSlot = saved.lv88MainSlot;
+    }
+    state.lv88MainPenaltyApply = Boolean(saved.lv88MainPenaltyApply);
     // Target profiles (v2), migrating a legacy v1 per-{epic85,epic88} save
     // into a Default profile carrying those values. Any legacy inventory in
     // the save is intentionally ignored and dropped on the next save.
@@ -2473,6 +2525,25 @@
       const btn = event.target.closest("button[data-rarity]");
       if (!btn || btn.disabled) return;
       state.rarity = btn.dataset.rarity;
+      render();
+      scheduleSave();
+    });
+  }
+
+  if (els.lv88SlotControl) {
+    els.lv88SlotControl.addEventListener("click", function (event) {
+      const btn = event.target.closest("button[data-lv88slot]");
+      if (!btn || btn.disabled) return;
+      state.lv88MainSlot = state.lv88MainSlot === btn.dataset.lv88slot ? null : btn.dataset.lv88slot;
+      if (!state.lv88MainSlot) state.lv88MainPenaltyApply = false;
+      render();
+      scheduleSave();
+    });
+  }
+  if (els.lv88PenaltyApply) {
+    els.lv88PenaltyApply.addEventListener("click", function () {
+      if (els.lv88PenaltyApply.disabled) return;
+      state.lv88MainPenaltyApply = !state.lv88MainPenaltyApply;
       render();
       scheduleSave();
     });

@@ -71,6 +71,15 @@
               </div>
             </div>
             <div class="setup-group">
+              <span class="setup-label">Lv88 main</span>
+              <div class="segmented" id="lv88-slot-control" role="group" aria-label="Lv88 flat main slot for penalty">
+                <button type="button" data-lv88slot="Weapon" aria-pressed="false">Weapon</button>
+                <button type="button" data-lv88slot="Helmet" aria-pressed="false">Helmet</button>
+              </div>
+              <button id="lv88-penalty-apply" class="button profile-action" type="button" aria-pressed="false" title="Adjust the Bench by the Lv88 flat-main penalty (Weapon −0.89 GS, Helmet −1.24 GS vs reforged Lv85)">Apply Lv88 flat main penalty</button>
+              <span id="lv88-penalty-note" class="status-note" hidden></span>
+            </div>
+            <div class="setup-group">
               <label class="setup-label" for="target-per-roll">Target / roll</label>
               <div class="target-input-row">
                 <input id="target-per-roll" class="target-input" type="text" placeholder="6.08 or 213/35" autocomplete="off" spellcheck="false" aria-label="Benchmark target per roll for this gear profile (decimal or fraction)" />

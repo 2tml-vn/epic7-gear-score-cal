@@ -676,6 +676,19 @@
     return sum / (breakdown.length + 5);
   }
 
+  // Lv88 flat-main penalty adjustment (GS points): an Lv88 Weapon/Helmet
+  // main is slightly below its reforged Lv85 counterpart (Atk 515 vs 525,
+  // Hp 2765 vs 2835; Armor 310 vs 310 = no difference). Returns the bench
+  // delta (negative) for the slot, or 0 when not applicable.
+  const REFORGED_MAIN_VALUES = Object.freeze({ Attack: 525, Health: 2835, Defense: 310 });
+  function lv88FlatMainPenalty(slot) {
+    const mainType = slot === "Weapon" ? "Attack" : slot === "Helmet" ? "Health" : null;
+    if (!mainType) return 0;
+    const key = mainType === "Attack" ? "atk" : "hp";
+    const lv88Value = FRIBBELS_MAIN_VALUES[88][mainType];
+    return (lv88Value - REFORGED_MAIN_VALUES[mainType]) * FRIBBELS_FLAT_GS_COEFF[key];
+  }
+
   function countedTargetPerRoll(profile, countedSlots) {
     const breakdown = countedTargetBreakdown(profile, countedSlots);
     if (!breakdown.length) return null;
@@ -728,11 +741,11 @@
     const maxRollPoints = profile.maxRollPoints;
     return STAGES.map(function (stage) {
       const rolls = rollsAt(profile, stage);
-      const benchmark = opts.usefulLines == null
+      const benchmark = (opts.usefulLines == null
         ? benchmarkForRolls(perRoll, rolls, target)
         : (Number.isFinite(Number(opts.countedTarget)) && Number(opts.countedTarget) > 0
             ? (Math.max(0, Math.min(4, Number(opts.usefulLines) || 0)) + Number(stage) / 3) * Number(opts.countedTarget)
-            : usefulBenchmark(profile, perRoll, stage, opts.usefulLines));
+            : usefulBenchmark(profile, perRoll, stage, opts.usefulLines))) + (Number(opts.benchDelta) || 0);
       const remaining = Math.max(0, rolls - currentRolls);
       if (stage < currentStage) {
         return { stage: stage, rolls: rolls, benchmark: benchmark, bestCase: null, remaining: 0, state: "past", reachable: null };
@@ -2346,6 +2359,7 @@
     countedTargetPerRoll: countedTargetPerRoll,
     countedTargetBreakdown: countedTargetBreakdown,
     countedReforgeGainPerRoll: countedReforgeGainPerRoll,
+    lv88FlatMainPenalty: lv88FlatMainPenalty,
     round2: round2,
     fmt: fmt,
     weightLabel: weightLabel,

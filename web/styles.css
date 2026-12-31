@@ -677,6 +677,13 @@ tr.is-useful {
   font-weight: 700;
 }
 
+.button.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  font-weight: 700;
+}
+
 .segmented button:disabled {
   color: var(--faint);
   opacity: 0.45;
